@@ -36,9 +36,14 @@ function App() {
   const [tasks, setTasks] = useState([])
   const [defaultTasks, setDefaultTasks] = useState([])
   const [newTask, setNewTask] = useState('')
+  const [editingTaskId, setEditingTaskId] = useState(null)
+  const [editedTaskTitle, setEditedTaskTitle] = useState('')
   const [newDefaultTask, setNewDefaultTask] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+
+  const [draggedTaskId, setDraggedTaskId] = useState(null)
+  const [dragOverTaskId, setDragOverTaskId] = useState(null)
 
   const [activePage, setActivePage] = useState('dashboard')
 
@@ -285,6 +290,57 @@ function App() {
     }
   }
 
+  // Start editing a task
+  function startEditingTask(task) {
+    setEditingTaskId(task.id)
+    setEditedTaskTitle(task.title)
+  }
+
+  // Save an edited task
+  async function saveEditedTask(id) {
+    if (!editedTaskTitle.trim()) {
+      setError('Task title cannot be empty')
+      return
+    }
+
+    try {
+      setError('')
+
+      const response = await fetch(`/api/daily-tasks/${id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          title: editedTaskTitle,
+        }),
+      })
+
+      if (!response.ok) {
+        throw new Error('Failed to edit task')
+      }
+
+      const updatedTask = await response.json()
+
+      setTasks((currentTasks) =>
+        currentTasks.map((task) =>
+          task.id === id ? updatedTask : task
+        )
+      )
+
+      setSelectedDayTasks((currentTasks) =>
+        currentTasks.map((task) =>
+          task.id === id ? updatedTask : task
+        )
+      )
+
+      setEditingTaskId(null)
+      setEditedTaskTitle('')
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
   // Toggle task completion
   async function toggleTask(id, completed) {
     try {
@@ -309,6 +365,12 @@ function App() {
           task.id === id ? updatedTask : task
         )
       )
+
+      setSelectedDayTasks((currentTasks) =>
+        currentTasks.map((task) =>
+          task.id === id ? updatedTask : task
+        )
+      )
     } catch (err) {
       setError(err.message)
     }
@@ -328,6 +390,9 @@ function App() {
       }
 
       setTasks((currentTasks) =>
+        currentTasks.filter((task) => task.id !== id)
+      )
+      setSelectedDayTasks((currentTasks) =>
         currentTasks.filter((task) => task.id !== id)
       )
     } catch (err) {
@@ -402,6 +467,54 @@ function App() {
     }
   }
 
+  async function reorderTasks(draggedId, targetId) {
+    if (!draggedId || !targetId || draggedId === targetId) {
+      return
+    }
+
+    const reorderedTasks = [...tasks]
+    const draggedIndex = reorderedTasks.findIndex(
+      (task) => task.id === draggedId
+    )
+    const targetIndex = reorderedTasks.findIndex(
+      (task) => task.id === targetId
+    )
+
+    if (draggedIndex === -1 || targetIndex === -1) {
+      return
+    }
+
+    const [draggedTask] = reorderedTasks.splice(draggedIndex, 1)
+    reorderedTasks.splice(targetIndex, 0, draggedTask)
+
+    // Update the UI immediately
+    setTasks(reorderedTasks)
+
+    try {
+      const response = await fetch('/api/daily-tasks/reorder', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          date: today,
+          taskIds: reorderedTasks.map((task) => task.id)
+        })
+      })
+
+      if (!response.ok) {
+        throw new Error('Failed to save task order')
+      }
+
+      const updatedTasks = await response.json()
+      setTasks(updatedTasks)
+    } catch (error) {
+      console.error('Error reordering tasks:', error)
+      setError('Could not save task order. Please try again.')
+      fetchTasks()
+    }
+  }
+
   // Add a task to the selected calendar date
   async function addCalendarTask(event) {
     event.preventDefault()
@@ -429,7 +542,66 @@ function App() {
       const task = await response.json()
 
       setSelectedDayTasks((currentTasks) => [...currentTasks, task])
+
+      if (selectedDate === today) {
+        setTasks((currentTasks) => [...currentTasks, task])
+      }
       setNewCalendarTask('')
+
+      await fetchCalendarData()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  // Start editing a calendar task
+  function startEditingCalendarTask(task) {
+    setEditingTaskId(task.id)
+    setEditedTaskTitle(task.title)
+  }
+
+  // Save an edited calendar task
+  async function saveEditedCalendarTask(id) {
+    if (!editedTaskTitle.trim()) {
+      setError('Task title cannot be empty')
+      return
+    }
+
+    try {
+      setError('')
+
+      const response = await fetch(`/api/daily-tasks/${id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          title: editedTaskTitle,
+        }),
+      })
+
+      if (!response.ok) {
+        throw new Error('Failed to edit calendar task')
+      }
+
+      const updatedTask = await response.json()
+
+      setSelectedDayTasks((currentTasks) =>
+        currentTasks.map((task) =>
+          task.id === id ? updatedTask : task
+        )
+      )
+
+      if (selectedDate === today) {
+        setTasks((currentTasks) =>
+          currentTasks.map((task) =>
+            task.id === id ? updatedTask : task
+          )
+        )
+      }
+
+      setEditingTaskId(null)
+      setEditedTaskTitle('')
 
       await fetchCalendarData()
     } catch (err) {
@@ -462,6 +634,14 @@ function App() {
         )
       )
 
+      if (selectedDate === today) {
+        setTasks((currentTasks) =>
+          currentTasks.map((task) =>
+            task.id === id ? updatedTask : task
+          )
+        )
+      }
+
       await fetchCalendarData()
     } catch (err) {
       setError(err.message)
@@ -484,6 +664,12 @@ function App() {
       setSelectedDayTasks((currentTasks) =>
         currentTasks.filter((task) => task.id !== id)
       )
+
+      if (selectedDate === today) {
+        setTasks((currentTasks) =>
+          currentTasks.filter((task) => task.id !== id)
+        )
+      }
 
       await fetchCalendarData()
     } catch (err) {
@@ -742,33 +928,112 @@ function App() {
               No tasks yet. Add something to get started!
             </p>
           ) : (
-            <div className="task-list">
-              {tasks.map((task) => (
-                <div className="task-item" key={task.id}>
-                  <label className="task-label">
+          <div className="task-list">
+            {tasks.map((task) => (
+              <div
+                className={`task-item ${
+                  draggedTaskId === task.id ? 'dragging' : ''
+                } ${
+                  dragOverTaskId === task.id ? 'drag-over' : ''
+                }`}
+                key={task.id}
+                draggable={editingTaskId !== task.id}
+                onDragStart={(event) => {
+                  setDraggedTaskId(task.id)
+                  event.dataTransfer.effectAllowed = 'move'
+                  event.dataTransfer.setData('text/plain', String(task.id))
+                }}
+                onDragOver={(event) => {
+                  event.preventDefault()
+                  setDragOverTaskId(task.id)
+                }}
+                onDrop={(event) => {
+                  event.preventDefault()
+
+                  const draggedId = Number(
+                    event.dataTransfer.getData('text/plain')
+                  )
+
+                  reorderTasks(draggedId, task.id)
+
+                  setDraggedTaskId(null)
+                  setDragOverTaskId(null)
+                }}
+                onDragEnd={() => {
+                  setDraggedTaskId(null)
+                  setDragOverTaskId(null)
+                }}
+              >
+                <span className="drag-handle" aria-hidden="true">
+                  ⠿
+                </span>
+                {editingTaskId === task.id ? (
+                  <>
                     <input
-                      type="checkbox"
-                      checked={Boolean(task.completed)}
+                      type="text"
+                      value={editedTaskTitle}
                       onChange={(event) =>
-                        toggleTask(task.id, event.target.checked)
+                        setEditedTaskTitle(event.target.value)
                       }
+                      autoFocus
                     />
 
-                    <span className={task.completed ? 'completed' : ''}>
-                      {task.title}
-                    </span>
-                  </label>
+                    <div className="task-actions">
+                      <button
+                        onClick={() => saveEditedTask(task.id)}
+                      >
+                        Save
+                      </button>
 
-                  <button
-                    className="delete-button"
-                    onClick={() => deleteTask(task.id)}
-                    aria-label={`Delete ${task.title}`}
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
+                      <button
+                        onClick={() => {
+                          setEditingTaskId(null)
+                          setEditedTaskTitle('')
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <label className="task-label">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(task.completed)}
+                        onChange={(event) =>
+                          toggleTask(task.id, event.target.checked)
+                        }
+                      />
+
+                      <span className={task.completed ? 'completed' : ''}>
+                        {task.title}
+                      </span>
+                    </label>
+
+                    <div className="task-actions">
+                      <button
+                        className="edit-button"
+                        onClick={() => startEditingTask(task)}
+                        aria-label={`Edit ${task.title}`}
+                      >
+                        Edit
+                      </button>
+
+                      <button
+                        className="delete-button"
+                        onClick={() => deleteTask(task.id)}
+                        aria-label={`Delete ${task.title}`}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+
           )}
         </section>
 
@@ -1007,33 +1272,112 @@ function App() {
                 No tasks for this day. Add something to get started!
               </p>
             ) : (
-              <div className="task-list">
-                {selectedDayTasks.map((task) => (
-                  <div className="task-item" key={task.id}>
-                    <label className="task-label">
+            <div className="task-list">
+              {selectedDayTasks.map((task) => (
+                <div className={`task-item ${
+                    draggedTaskId === task.id ? 'dragging' : ''
+                  } ${
+                    dragOverTaskId === task.id ? 'drag-over' : ''
+                  }`}
+                  key={task.id}
+                  draggable={editingTaskId !== task.id}
+                  onDragStart={(event) => {
+                    setDraggedTaskId(task.id)
+                    event.dataTransfer.effectAllowed = 'move'
+                    event.dataTransfer.setData('text/plain', String(task.id))
+                  }}
+                  onDragOver={(event) => {
+                    event.preventDefault()
+                    setDragOverTaskId(task.id)
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault()
+
+                    const draggedId = Number(
+                      event.dataTransfer.getData('text/plain')
+                    )
+
+                    reorderTasks(draggedId, task.id)
+
+                    setDraggedTaskId(null)
+                    setDragOverTaskId(null)
+                  }}
+                  onDragEnd={() => {
+                    setDraggedTaskId(null)
+                    setDragOverTaskId(null)
+                  }}
+                >
+                  <span className="drag-handle" aria-hidden="true">
+                    ⠿
+                  </span>
+
+                  {editingTaskId === task.id ? (
+                    <>
                       <input
-                        type="checkbox"
-                        checked={Boolean(task.completed)}
+                        type="text"
+                        value={editedTaskTitle}
                         onChange={(event) =>
-                          toggleCalendarTask(task.id, event.target.checked)
+                          setEditedTaskTitle(event.target.value)
                         }
+                        autoFocus
                       />
 
-                      <span className={task.completed ? 'completed' : ''}>
-                        {task.title}
-                      </span>
-                    </label>
+                      <div className="task-actions">
+                        <button
+                          onClick={() => saveEditedCalendarTask(task.id)}
+                        >
+                          Save
+                        </button>
 
-                    <button
-                      className="delete-button"
-                      onClick={() => deleteCalendarTask(task.id)}
-                      aria-label={`Delete ${task.title}`}
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))}
-              </div>
+                        <button
+                          onClick={() => {
+                            setEditingTaskId(null)
+                            setEditedTaskTitle('')
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <label className="task-label">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(task.completed)}
+                          onChange={(event) =>
+                            toggleCalendarTask(task.id, event.target.checked)
+                          }
+                        />
+
+                        <span className={task.completed ? 'completed' : ''}>
+                          {task.title}
+                        </span>
+                      </label>
+
+                      <div className="task-actions">
+                        <button
+                          className="edit-button"
+                          onClick={() => startEditingCalendarTask(task)}
+                          aria-label={`Edit ${task.title}`}
+                        >
+                          Edit
+                        </button>
+
+                        <button
+                          className="delete-button"
+                          onClick={() => deleteCalendarTask(task.id)}
+                          aria-label={`Delete ${task.title}`}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              ))}
+            </div>
+
             )}
 
           </section>

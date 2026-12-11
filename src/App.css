@@ -1037,3 +1037,30 @@
     max-width: 100%;
   }
 }
+
+/* Drag and drop tasks */
+.task-item {
+  cursor: grab;
+  transition: background 0.2s, opacity 0.2s;
+}
+
+.task-item:active {
+  cursor: grabbing;
+}
+
+.task-item.dragging {
+  opacity: 0.4;
+}
+
+.task-item.drag-over {
+  border-top: 2px solid #3478e5;
+  background: #f5f8ff;
+}
+
+.drag-handle {
+  color: #a0a7b3;
+  font-size: 18px;
+  cursor: grab;
+  user-select: none;
+  padding: 0 5px;
+}
