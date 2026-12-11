@@ -1,0 +1,32 @@
+
+const express = require('express');
+const db = require('./database/db');
+
+const app = express();
+const PORT = 3001;
+
+app.use(express.json());
+
+// Initialize database
+require('./database/db');
+
+// Register routes
+const defaultTasksRouter = require('./routes/defaultTasks');
+
+app.use('/api/default-tasks', defaultTasksRouter);
+
+const dailyTasksRouter = require('./routes/dailyTasks');
+
+app.use('/api/daily-tasks', dailyTasksRouter);
+
+// Health check
+app.get('/api/health', (req, res) => {
+  res.json({
+    status: 'OK',
+    message: 'Task Tracker backend is running!'
+  });
+});
+
+app.listen(PORT, () => {
+  console.log(`Backend running at http://localhost:${PORT}`);
+});
