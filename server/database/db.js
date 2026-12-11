@@ -19,6 +19,7 @@ db.exec(`
   );
 `);
 
+// Create the daily tasks table
 db.exec(`
   CREATE TABLE IF NOT EXISTS daily_tasks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -34,6 +35,49 @@ db.exec(`
   );
 `);
 
+// Add position column to existing databases if it does not exist
+const dailyTaskColumns = db.pragma('table_info(daily_tasks)');
+const hasPositionColumn = dailyTaskColumns.some(
+  (column) => column.name === 'position'
+);
+
+if (!hasPositionColumn) {
+  db.exec(`
+    ALTER TABLE daily_tasks
+    ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+  `);
+
+  // Preserve the existing order for each date
+  const dates = db.prepare(`
+    SELECT DISTINCT task_date
+    FROM daily_tasks
+  `).all();
+
+  const updatePosition = db.prepare(`
+    UPDATE daily_tasks
+    SET position = ?
+    WHERE id = ?
+  `);
+
+  const initializePositions = db.transaction(() => {
+    for (const { task_date } of dates) {
+      const tasks = db.prepare(`
+        SELECT id
+        FROM daily_tasks
+        WHERE task_date = ?
+        ORDER BY id ASC
+      `).all(task_date);
+
+      tasks.forEach((task, index) => {
+        updatePosition.run(index, task.id);
+      });
+    }
+  });
+
+  initializePositions();
+}
+
+// Create the daily checklist tracking table
 db.exec(`
   CREATE TABLE IF NOT EXISTS daily_checklists (
     task_date TEXT PRIMARY KEY,

@@ -39,35 +39,49 @@ router.get('/', (req, res) => {
         `).run(date);
 
         db.prepare(`
-          INSERT INTO daily_tasks (title, task_date, default_task_id)
-          SELECT title, ?, id
-          FROM default_tasks
-          WHERE active = 1
-          ORDER BY position ASC, id ASC
-        `).run(date);
+            INSERT INTO daily_tasks (title, task_date, default_task_id, position)
+            SELECT
+                title,
+                ?,
+                id,
+                ROW_NUMBER() OVER (ORDER BY position ASC, id ASC) - 1
+            FROM default_tasks
+            WHERE active = 1
+            `).run(date);
       });
+
 
       initialize();
     }
 
     // Add any missing recurring tasks to today and future checklists
     // Existing tasks and completion statuses are preserved.
-    if (date >= today) {
+    if (date > today) {
       const syncRecurringTasks = db.prepare(`
-        INSERT INTO daily_tasks (title, task_date, default_task_id)
-        SELECT default_tasks.title, ?, default_tasks.id
+        INSERT INTO daily_tasks (title, task_date, default_task_id, position)
+        SELECT
+            default_tasks.title,
+            ?,
+            default_tasks.id,
+            (
+            SELECT COALESCE(MAX(position), -1)
+            FROM daily_tasks
+            WHERE task_date = ?
+            ) + ROW_NUMBER() OVER (
+            ORDER BY default_tasks.position ASC, default_tasks.id ASC
+            )
+            - 1
         FROM default_tasks
         WHERE default_tasks.active = 1
-          AND NOT EXISTS (
+            AND NOT EXISTS (
             SELECT 1
             FROM daily_tasks
             WHERE daily_tasks.task_date = ?
-              AND daily_tasks.default_task_id = default_tasks.id
-          )
-        ORDER BY default_tasks.position ASC, default_tasks.id ASC
-      `);
+                AND daily_tasks.default_task_id = default_tasks.id
+            )
+        `);
 
-      syncRecurringTasks.run(date, date);
+        syncRecurringTasks.run(date, date, date);
     }
 
     // Retrieve all tasks for the date
@@ -75,7 +89,7 @@ router.get('/', (req, res) => {
       SELECT *
       FROM daily_tasks
       WHERE task_date = ?
-      ORDER BY id ASC
+      ORDER BY position ASC, id ASC
     `).all(date);
 
     res.json(tasks);
@@ -114,6 +128,69 @@ router.get('/calendar', (req, res) => {
   }
 });
 
+// PUT reordered daily tasks
+router.put('/reorder', (req, res) => {
+  try {
+    const { date, taskIds } = req.body;
+
+    if (
+      !date ||
+      !Array.isArray(taskIds) ||
+      !taskIds.every(id => Number.isInteger(id)) ||
+      new Set(taskIds).size !== taskIds.length
+    ) {
+      return res.status(400).json({
+        error: 'A valid date and list of unique task IDs are required'
+      });
+    }
+
+    // Verify that the submitted IDs match all tasks for this date
+    const existingTasks = db.prepare(`
+      SELECT id
+      FROM daily_tasks
+      WHERE task_date = ?
+    `).all(date);
+
+    const existingIds = existingTasks.map(task => task.id);
+
+    if (
+      existingIds.length !== taskIds.length ||
+      !existingIds.every(id => taskIds.includes(id))
+    ) {
+      return res.status(400).json({
+        error: 'Task IDs must match all tasks for the selected date'
+      });
+    }
+
+    // Save the new positions
+    const updatePosition = db.prepare(`
+      UPDATE daily_tasks
+      SET position = ?
+      WHERE id = ? AND task_date = ?
+    `);
+
+    const reorderTasks = db.transaction(() => {
+      taskIds.forEach((id, index) => {
+        updatePosition.run(index, id, date);
+      });
+    });
+
+    reorderTasks();
+
+    const updatedTasks = db.prepare(`
+      SELECT *
+      FROM daily_tasks
+      WHERE task_date = ?
+      ORDER BY position ASC, id ASC
+    `).all(date);
+
+    res.json(updatedTasks);
+
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 
 // POST a new daily task
 router.post('/', (req, res) => {
@@ -126,13 +203,26 @@ router.post('/', (req, res) => {
       });
     }
 
+    // Get the next available position for this date
+    const nextPosition = db.prepare(`
+      SELECT COALESCE(MAX(position), -1) + 1 AS nextPosition
+      FROM daily_tasks
+      WHERE task_date = ?
+    `).get(date).nextPosition;
+
     const result = db.prepare(`
-      INSERT INTO daily_tasks (title, task_date, default_task_id)
-      VALUES (?, ?, ?)
+      INSERT INTO daily_tasks (
+        title,
+        task_date,
+        default_task_id,
+        position
+      )
+      VALUES (?, ?, ?, ?)
     `).run(
       title.trim(),
       date,
-      defaultTaskId || null
+      defaultTaskId || null,
+      nextPosition
     );
 
     const newTask = db.prepare(`
@@ -147,27 +237,44 @@ router.post('/', (req, res) => {
   }
 });
 
-// PATCH task completion status
+
+// PATCH task completion status or title
 router.patch('/:id', (req, res) => {
   try {
-    const { completed } = req.body;
+    const { completed, title } = req.body;
 
-    if (completed !== 0 && completed !== 1 &&
-        completed !== true && completed !== false) {
+    if (completed !== undefined) {
+      if (
+        completed !== 0 && completed !== 1 &&
+        completed !== true && completed !== false
+      ) {
+        return res.status(400).json({
+          error: 'Valid completion status is required'
+        });
+      }
+
+      db.prepare(`
+        UPDATE daily_tasks
+        SET completed = ?
+        WHERE id = ?
+      `).run(Number(completed), req.params.id);
+
+    } else if (title !== undefined) {
+      if (typeof title !== 'string' || !title.trim()) {
+        return res.status(400).json({
+          error: 'A valid task title is required'
+        });
+      }
+
+      db.prepare(`
+        UPDATE daily_tasks
+        SET title = ?
+        WHERE id = ?
+      `).run(title.trim(), req.params.id);
+
+    } else {
       return res.status(400).json({
-        error: 'Valid completion status is required'
-      });
-    }
-
-    const result = db.prepare(`
-      UPDATE daily_tasks
-      SET completed = ?
-      WHERE id = ?
-    `).run(Number(completed), req.params.id);
-
-    if (result.changes === 0) {
-      return res.status(404).json({
-        error: 'Task not found'
+        error: 'A task title or completion status is required'
       });
     }
 
@@ -176,12 +283,19 @@ router.patch('/:id', (req, res) => {
       WHERE id = ?
     `).get(req.params.id);
 
+    if (!updatedTask) {
+      return res.status(404).json({
+        error: 'Task not found'
+      });
+    }
+
     res.json(updatedTask);
 
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
+
 
 // DELETE a daily task
 router.delete('/:id', (req, res) => {
