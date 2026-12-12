@@ -1,5 +1,30 @@
-
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  LayoutDashboard,
+  CalendarDays,
+  ListChecks,
+  BookOpen,
+  ChartNoAxesCombined,
+  Settings2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  CheckCircle2,
+  Clock3,
+  Sparkles,
+  ArrowUpRight,
+  Trash2,
+  Folder,
+  Brain,
+  GraduationCap,
+  BriefcaseBusiness,
+  Dumbbell,
+  Code,
+  Target,
+  Palette,
+  HeartPulse,
+  Wallet,
+  House,
+} from 'lucide-react'
 import './App.css'
 
 function getToday() {
@@ -32,28 +57,255 @@ function getWeekStart(date, firstDayOfWeek = 'monday') {
   return weekStart
 }
 
+const dailyQuotes = [
+  'Small steps every day lead to big results.',
+  'Consistency beats perfection.',
+  'Make progress, not excuses.',
+  "You don't have to be perfect. Just keep going.",
+  'A little progress each day adds up.',
+  'Focus on what you can control.',
+  'Discipline creates the freedom to grow.',
+  'Start where you are. Use what you have.',
+  'The best time to begin is now.',
+  'Show up for yourself, even on the hard days.',
+  "Don't compare your chapter one to someone else's chapter twenty.",
+  'Your future is built by what you do today.',
+  'One task at a time. One day at a time.',
+]
+
+
+const categoryIcons = {
+  folder: Folder,
+  brain: Brain,
+  'graduation-cap': GraduationCap,
+  'briefcase-business': BriefcaseBusiness,
+  'book-open': BookOpen,
+  dumbbell: Dumbbell,
+  code: Code,
+  target: Target,
+  palette: Palette,
+  'heart-pulse': HeartPulse,
+  wallet: Wallet,
+  house: House,
+}
+
+function CategoryIcon({ name, size = 16, ...props }) {
+  const Icon = categoryIcons[name] || Folder
+  return <Icon size={size} {...props} />
+}
+
+
+function TaskCategory({ categoryId, categories, onChange }) {
+  const [isOpen, setIsOpen] = useState(false)
+
+  const category = categories.find(
+    (item) => item.id === categoryId
+  )
+
+  async function handleChange(newCategoryId) {
+    setIsOpen(false)
+    await onChange(newCategoryId)
+  }
+
+  return (
+    <div className="task-category-wrapper">
+      <button
+        type="button"
+        className="task-category-indicator"
+        title={category ? category.name : 'Assign category'}
+        aria-label={category ? `Category: ${category.name}` : 'Assign category'}
+        onClick={(event) => {
+          event.stopPropagation()
+          setIsOpen((current) => !current)
+        }}
+      >
+        {category ? (
+          <CategoryIcon
+            name={category.icon}
+            size={15}
+            style={{ color: category.color }}
+          />
+        ) : (
+          <Folder size={15} />
+        )}
+      </button>
+
+      {isOpen && (
+        <div
+          className="task-category-menu"
+          onClick={(event) => {
+            event.stopPropagation()
+          }}
+          onMouseDown={(event) => {
+            event.stopPropagation()
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => handleChange(null)}
+          >
+            Uncategorized
+          </button>
+
+          {categories.map((item) => (
+            <button
+              type="button"
+              key={item.id}
+              className={item.id === categoryId ? 'selected' : ''}
+              onClick={() => handleChange(item.id)}
+            >
+              <CategoryIcon
+                name={item.icon}
+                size={14}
+                style={{ color: item.color }}
+              />
+              <span>{item.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function CategoryIconPicker({ value, onChange }) {
+  const iconOptions = [
+    ['folder', 'Folder'],
+    ['brain', 'Brain'],
+    ['graduation-cap', 'Graduation'],
+    ['briefcase-business', 'Work'],
+    ['book-open', 'Reading'],
+    ['dumbbell', 'Fitness'],
+    ['code', 'Coding'],
+    ['target', 'Goals'],
+    ['palette', 'Creative'],
+    ['heart-pulse', 'Health'],
+    ['wallet', 'Finance'],
+    ['house', 'Personal'],
+  ]
+
+  return (
+    <div className="category-icon-picker">
+      {iconOptions.map(([icon, label]) => (
+        <button
+          key={icon}
+          type="button"
+          className={`category-icon-option ${
+            value === icon ? 'selected' : ''
+          }`}
+          onClick={() => onChange(icon)}
+        >
+          <CategoryIcon name={icon} size={17} />
+          <span>{label}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+
 function App() {
   const [tasks, setTasks] = useState([])
   const [defaultTasks, setDefaultTasks] = useState([])
+  // Task category state
+  const [categories, setCategories] = useState([])
+  const [newCategoryName, setNewCategoryName] = useState('')
+  const [newCategoryIcon, setNewCategoryIcon] = useState('folder')
+  const [newCategoryColor, setNewCategoryColor] = useState('#8B5CF6')
+  const [editingCategoryId, setEditingCategoryId] = useState(null)
+  const [editedCategoryName, setEditedCategoryName] = useState('')
+  const [editedCategoryIcon, setEditedCategoryIcon] = useState('folder')
+  const [editedCategoryColor, setEditedCategoryColor] = useState('#8B5CF6')
   const [newTask, setNewTask] = useState('')
   const [editingTaskId, setEditingTaskId] = useState(null)
   const [editedTaskTitle, setEditedTaskTitle] = useState('')
   const [newDefaultTask, setNewDefaultTask] = useState('')
+  const [editingDefaultTaskId, setEditingDefaultTaskId] = useState(null)
+  const [editedDefaultTaskTitle, setEditedDefaultTaskTitle] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
+  const [newTaskCategoryId, setNewTaskCategoryId] = useState('')
+  const [newCalendarTaskCategoryId, setNewCalendarTaskCategoryId] = useState('')
+  const [newDefaultTaskCategoryId, setNewDefaultTaskCategoryId] = useState('')
+
+  const [taskFilter, setTaskFilter] = useState('all')
+
   const [draggedTaskId, setDraggedTaskId] = useState(null)
-  const [dragOverTaskId, setDragOverTaskId] = useState(null)
+  const [dropSlotIndex, setDropSlotIndex] = useState(null)
+  const dropSlotIndexRef = useRef(null)
 
-  const [activePage, setActivePage] = useState('dashboard')
-
-  // Settings state
-  const [firstDayOfWeek, setFirstDayOfWeek] = useState(() => {
-    return localStorage.getItem('firstDayOfWeek') || 'monday'
+  const [dailyQuote] = useState(() => {
+    const randomIndex = Math.floor(Math.random() * dailyQuotes.length)
+    return dailyQuotes[randomIndex]
   })
 
-  const [workspaceName, setWorkspaceName] = useState(() => {
-    return localStorage.getItem('workspaceName') || 'My Productivity Dashboard'
+  function updateDropSlot(index) {
+    dropSlotIndexRef.current = index
+    setDropSlotIndex(index)
+  }
+
+  function clearDragState() {
+    setDraggedTaskId(null)
+    updateDropSlot(null)
+  }
+
+  const [activePage, setActivePage] = useState('dashboard')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [visiblePages, setVisiblePages] = useState(() => {
+    const savedPages = localStorage.getItem('visiblePages')
+
+    if (savedPages) {
+      try {
+        return {
+          dashboard: true,
+          calendar: true,
+          tasks: true,
+          reading: true,
+          history: true,
+          ...JSON.parse(savedPages),
+        }
+      } catch {
+        // Fall back to showing all pages.
+      }
+    }
+
+    return {
+      dashboard: true,
+      calendar: true,
+      tasks: true,
+      reading: true,
+      history: true,
+    }
+  })
+
+  const filteredTasks = tasks.filter((task) => {
+    if (taskFilter === 'completed') {
+      return Boolean(task.completed)
+    }
+
+    if (taskFilter === 'remaining') {
+      return !task.completed
+    }
+
+    return true
+  })
+
+  // Settings state
+  const [theme, setTheme] = useState(() => {
+    return localStorage.getItem('theme') || 'dark'
+  })
+
+  const [accentColor, setAccentColor] = useState(() => {
+    return localStorage.getItem('accentColor') || '#9683EC'
+  })
+
+  const [secondaryAccentColor, setSecondaryAccentColor] = useState(() => {
+    return localStorage.getItem('secondaryAccentColor') || '#4CCB91'
+  })
+
+  const [firstDayOfWeek, setFirstDayOfWeek] = useState(() => {
+    return localStorage.getItem('firstDayOfWeek') || 'monday'
   })
 
   // Calendar state
@@ -73,14 +325,19 @@ function App() {
   const [historyLoading, setHistoryLoading] = useState(false)
 
   // Reading tracker state
-  const [readingTracker, setReadingTracker] = useState(null)
+  const [readingData, setReadingData] = useState({
+    books: [],
+    finished_books: [],
+  })
   const [readingLoading, setReadingLoading] = useState(true)
+  const [addingNextChapter, setAddingNextChapter] = useState(false)
   const [readingBookTitle, setReadingBookTitle] = useState('')
   const [readingTotalChapters, setReadingTotalChapters] = useState('')
+  const [readingCurrentChapter, setReadingCurrentChapter] = useState('1')
   const [readingSaving, setReadingSaving] = useState(false)
   const [pastBookTitle, setPastBookTitle] = useState('')
   const [pastBookChapters, setPastBookChapters] = useState('')
-  const [pastBookDate, setPastBookDate] = useState(getToday())
+  const [pastBookDate, setPastBookDate] = useState('')
   const [pastBookSaving, setPastBookSaving] = useState(false)
   
 
@@ -89,21 +346,29 @@ function App() {
   const [newCalendarTask, setNewCalendarTask] = useState('')
 
   const navigationItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: '⌂' },
-    { id: 'calendar', label: 'Calendar', icon: '▦' },
-    { id: 'tasks', label: 'Tasks', icon: '☷' },
-    { id: 'reading', label: 'Reading', icon: '▤' },
-    { id: 'history', label: 'History', icon: '◷' },
-    { id: 'settings', label: 'Settings', icon: '⚙' },
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'calendar', label: 'Calendar', icon: CalendarDays },
+    { id: 'tasks', label: 'Tasks', icon: ListChecks },
+    { id: 'reading', label: 'Reading', icon: BookOpen },
+    { id: 'history', label: 'History', icon: ChartNoAxesCombined },
+    { id: 'settings', label: 'Settings', icon: Settings2 },
   ]
 
   const pageTitles = {
-    dashboard: 'My Productivity Dashboard',
+    dashboard: 'Dashboard',
     calendar: 'Calendar',
     tasks: 'Tasks',
     history: 'History',
     reading: 'Reading Tracker',
     settings: 'Settings',
+  }
+
+  const pageDescriptions = {
+    calendar: 'Plan and organize your schedule.',
+    tasks: 'Keep track of the tasks that make up your daily routine.',
+    history: 'Review your productivity and progress over time.',
+    reading: 'Track your books and reading progress.',
+    settings: 'Personalize your dashboard and manage your preferences.',
   }
 
   const today = getToday()
@@ -133,6 +398,155 @@ function App() {
       setLoading(false)
     }
   }
+
+  // Fetch task categories
+  async function fetchCategories() {
+    try {
+      const response = await fetch('/api/categories')
+
+      if (!response.ok) {
+        throw new Error('Failed to retrieve task categories')
+      }
+
+      const data = await response.json()
+      setCategories(data)
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  async function addCategory(event) {
+    event.preventDefault()
+
+    if (!newCategoryName.trim()) return
+
+    try {
+      setError('')
+
+      const response = await fetch('/api/categories', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: newCategoryName.trim(),
+          icon: newCategoryIcon,
+          color: newCategoryColor,
+        }),
+      })
+
+      if (!response.ok) {
+        const data = await response.json()
+        throw new Error(data.error || 'Failed to create category')
+      }
+
+      const category = await response.json()
+      setCategories((current) => [...current, category])
+      setNewCategoryName('')
+      setNewCategoryIcon('folder')
+      setNewCategoryColor('#8B5CF6')
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  function startEditingCategory(category) {
+    setEditingCategoryId(category.id)
+    setEditedCategoryName(category.name)
+    setEditedCategoryIcon(category.icon)
+    setEditedCategoryColor(category.color)
+  }
+
+  function cancelEditingCategory() {
+    setEditingCategoryId(null)
+    setEditedCategoryName('')
+    setEditedCategoryIcon('folder')
+    setEditedCategoryColor('#8B5CF6')
+  }
+
+  async function saveCategoryEdit(id) {
+    if (!editedCategoryName.trim()) return
+
+    try {
+      setError('')
+
+      const response = await fetch(`/api/categories/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: editedCategoryName.trim(),
+          icon: editedCategoryIcon,
+          color: editedCategoryColor,
+        }),
+      })
+
+      if (!response.ok) {
+        const data = await response.json()
+        throw new Error(data.error || 'Failed to update category')
+      }
+
+      const updatedCategory = await response.json()
+
+      setCategories((current) =>
+        current.map((category) =>
+          category.id === id ? updatedCategory : category
+        )
+      )
+
+      cancelEditingCategory()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  async function deleteCategory(id) {
+    if (!window.confirm(
+      'Are you sure you want to delete this category? Tasks assigned to it will become uncategorized.'
+    )) {
+      return
+    }
+
+    try {
+      setError('')
+
+      const response = await fetch(`/api/categories/${id}`, {
+        method: 'DELETE',
+      })
+
+      if (!response.ok) {
+        const data = await response.json()
+        throw new Error(data.error || 'Failed to delete category')
+      }
+
+      setCategories((current) =>
+        current.filter((category) => category.id !== id)
+      )
+
+      // Keep the current task lists in sync with the database.
+      setTasks((current) =>
+        current.map((task) =>
+          task.category_id === id ? { ...task, category_id: null } : task
+        )
+      )
+
+      setSelectedDayTasks((current) =>
+        current.map((task) =>
+          task.category_id === id ? { ...task, category_id: null } : task
+        )
+      )
+
+      setDefaultTasks((current) =>
+        current.map((task) =>
+          task.category_id === id ? { ...task, category_id: null } : task
+        )
+      )
+
+      if (editingCategoryId === id) {
+        cancelEditingCategory()
+      }
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
 
   // Fetch task summaries for the displayed calendar period
   async function fetchCalendarData() {
@@ -220,7 +634,7 @@ function App() {
       }
 
       const data = await response.json()
-      setReadingTracker(data)
+      setReadingData(data)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -257,6 +671,7 @@ function App() {
   useEffect(() => {
     fetchTasks()
     fetchReadingTracker()
+    fetchCategories()
   }, [])
 
   useEffect(() => {
@@ -277,6 +692,17 @@ function App() {
     }
   }, [activePage, selectedDate])
 
+  // Apply and save appearance preferences
+  useEffect(() => {
+    localStorage.setItem('theme', theme)
+    localStorage.setItem('accentColor', accentColor)
+    localStorage.setItem('secondaryAccentColor', secondaryAccentColor)
+
+    document.documentElement.setAttribute('data-theme', theme)
+    document.documentElement.style.setProperty('--accent', accentColor)
+    document.documentElement.style.setProperty('--success', secondaryAccentColor)
+  }, [theme, accentColor, secondaryAccentColor])
+
   // Save calendar view preference
   useEffect(() => {
     localStorage.setItem('defaultCalendarView', calendarView)
@@ -287,10 +713,17 @@ function App() {
     localStorage.setItem('firstDayOfWeek', firstDayOfWeek)
   }, [firstDayOfWeek])
 
-  // Save workspace name
+  // Save sidebar page visibility preferences
   useEffect(() => {
-    localStorage.setItem('workspaceName', workspaceName)
-  }, [workspaceName])
+    localStorage.setItem('visiblePages', JSON.stringify(visiblePages))
+  }, [visiblePages])
+
+  // Update the current page if it becomes hidden
+  useEffect(() => {
+    if (activePage !== 'settings' && !visiblePages[activePage]) {
+      setActivePage('dashboard')
+    }
+  }, [activePage, visiblePages])
 
   // Add a task to today's checklist
   async function addTask(event) {
@@ -309,68 +742,22 @@ function App() {
         body: JSON.stringify({
           title: newTask,
           date: today,
+          category_id: newTaskCategoryId
+            ? Number(newTaskCategoryId)
+            : null,
         }),
       })
 
       if (!response.ok) {
-        throw new Error('Failed to add daily task')
+        const data = await response.json().catch(() => ({}))
+        throw new Error(data.error || data.message || 'Failed to add daily task')
       }
 
       const task = await response.json()
 
       setTasks((currentTasks) => [...currentTasks, task])
       setNewTask('')
-    } catch (err) {
-      setError(err.message)
-    }
-  }
-
-  // Start editing a task
-  function startEditingTask(task) {
-    setEditingTaskId(task.id)
-    setEditedTaskTitle(task.title)
-  }
-
-  // Save an edited task
-  async function saveEditedTask(id) {
-    if (!editedTaskTitle.trim()) {
-      setError('Task title cannot be empty')
-      return
-    }
-
-    try {
-      setError('')
-
-      const response = await fetch(`/api/daily-tasks/${id}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          title: editedTaskTitle,
-        }),
-      })
-
-      if (!response.ok) {
-        throw new Error('Failed to edit task')
-      }
-
-      const updatedTask = await response.json()
-
-      setTasks((currentTasks) =>
-        currentTasks.map((task) =>
-          task.id === id ? updatedTask : task
-        )
-      )
-
-      setSelectedDayTasks((currentTasks) =>
-        currentTasks.map((task) =>
-          task.id === id ? updatedTask : task
-        )
-      )
-
-      setEditingTaskId(null)
-      setEditedTaskTitle('')
+      setNewTaskCategoryId('')
     } catch (err) {
       setError(err.message)
     }
@@ -406,13 +793,91 @@ function App() {
           task.id === id ? updatedTask : task
         )
       )
+      await fetchReadingTracker()
     } catch (err) {
       setError(err.message)
     }
   }
 
+  // Update the category assigned to a daily task
+  async function updateTaskCategory(taskId, categoryId) {
+    try {
+      setError('')
+
+      const response = await fetch(`/api/daily-tasks/${taskId}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          category_id: categoryId,
+        }),
+      })
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}))
+        throw new Error(data.error || 'Failed to update task category')
+      }
+
+      setTasks((currentTasks) =>
+        currentTasks.map((task) =>
+          task.id === taskId
+            ? { ...task, category_id: categoryId }
+            : task
+        )
+      )
+
+      setSelectedDayTasks((currentTasks) =>
+        currentTasks.map((task) =>
+          task.id === taskId
+            ? { ...task, category_id: categoryId }
+            : task
+        )
+      )
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  // Update the category assigned to a recurring task
+  async function updateDefaultTaskCategory(taskId, categoryId) {
+    try {
+      setError('')
+
+      const response = await fetch(`/api/default-tasks/${taskId}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          category_id: categoryId,
+        }),
+      })
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}))
+        throw new Error(data.error || 'Failed to update recurring task category')
+      }
+
+      setDefaultTasks((currentTasks) =>
+        currentTasks.map((task) =>
+          task.id === taskId
+            ? { ...task, category_id: categoryId }
+            : task
+        )
+      )
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  
   // Delete a task from today's checklist
   async function deleteTask(id) {
+    if (!window.confirm('Are you sure you want to delete this task?')) {
+      return
+    }
+
     try {
       setError('')
 
@@ -427,6 +892,7 @@ function App() {
       setTasks((currentTasks) =>
         currentTasks.filter((task) => task.id !== id)
       )
+
       setSelectedDayTasks((currentTasks) =>
         currentTasks.filter((task) => task.id !== id)
       )
@@ -434,6 +900,7 @@ function App() {
       setError(err.message)
     }
   }
+
 
   // Add a recurring default task
   async function addDefaultTask(event) {
@@ -450,11 +917,17 @@ function App() {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ title: newDefaultTask }),
+        body: JSON.stringify({
+          title: newDefaultTask,
+          category_id: newDefaultTaskCategoryId
+            ? Number(newDefaultTaskCategoryId)
+            : null,
+        }),
       })
 
       if (!response.ok) {
-        throw new Error('Failed to add recurring task')
+        const data = await response.json().catch(() => ({}))
+        throw new Error(data.error || 'Failed to add recurring task')
       }
 
       const task = await response.json()
@@ -462,8 +935,7 @@ function App() {
       // 2. Update the recurring tasks list
       setDefaultTasks((currentTasks) => [...currentTasks, task])
 
-      // 3. Fetch today's checklist.
-      // The backend will add any missing recurring tasks.
+      // 3. Fetch today's checklist
       const dailyResponse = await fetch(
         `/api/daily-tasks?date=${getToday()}`
       )
@@ -476,6 +948,7 @@ function App() {
       setTasks(dailyData)
 
       setNewDefaultTask('')
+      setNewDefaultTaskCategoryId('')
     } catch (err) {
       setError(err.message)
     }
@@ -483,6 +956,11 @@ function App() {
 
   // Deactivate a recurring default task
   async function deleteDefaultTask(id) {
+    if (!window.confirm(
+      'Are you sure you want to remove this recurring task? It will no longer generate future daily tasks.'
+    )) {
+      return
+    }
     try {
       setError('')
 
@@ -497,6 +975,82 @@ function App() {
       setDefaultTasks((currentTasks) =>
         currentTasks.filter((task) => task.id !== id)
       )
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  async function toggleDefaultTask(id, active) {
+    try {
+      setError('')
+
+      const response = await fetch(`/api/default-tasks/${id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ active }),
+      })
+
+      if (!response.ok) {
+        throw new Error('Failed to update recurring task')
+      }
+
+      const updatedTask = await response.json()
+
+      setDefaultTasks((currentTasks) =>
+        currentTasks.map((task) =>
+          task.id === id ? updatedTask : task
+        )
+      )
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  function startEditingDefaultTask(task) {
+    setEditingDefaultTaskId(task.id)
+    setEditedDefaultTaskTitle(task.title)
+  }
+
+  function cancelEditingDefaultTask() {
+    setEditingDefaultTaskId(null)
+    setEditedDefaultTaskTitle('')
+  }
+
+  async function saveDefaultTaskEdit(id) {
+    if (!editedDefaultTaskTitle.trim()) {
+      setError('Task title cannot be empty')
+      return
+    }
+
+    try {
+      setError('')
+
+      const response = await fetch(`/api/default-tasks/${id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          title: editedDefaultTaskTitle.trim(),
+        }),
+      })
+
+      if (!response.ok) {
+        throw new Error('Failed to update recurring task')
+      }
+
+      const updatedTask = await response.json()
+
+      setDefaultTasks((currentTasks) =>
+        currentTasks.map((task) =>
+          task.id === id ? updatedTask : task
+        )
+      )
+
+      setEditingDefaultTaskId(null)
+      setEditedDefaultTaskTitle('')
     } catch (err) {
       setError(err.message)
     }
@@ -525,7 +1079,8 @@ function App() {
         },
         body: JSON.stringify({
           bookTitle: readingBookTitle,
-          totalChapters: chapters
+          totalChapters: chapters,
+          currentChapter: Number(readingCurrentChapter),
         })
       })
 
@@ -534,14 +1089,17 @@ function App() {
         throw new Error(data.error || 'Failed to save book')
       }
 
-      const data = await response.json()
+      await response.json()
 
-      setReadingTracker(data)
       setReadingBookTitle('')
       setReadingTotalChapters('')
+      setReadingCurrentChapter('1')
 
-      // Refresh the checklist to include the new reading task.
-      await fetchTasks()
+      // Refresh the book collection and today's checklist.
+      await Promise.all([
+        fetchReadingTracker(),
+        fetchTasks(),
+      ])
     } catch (err) {
       setError(err.message)
     } finally {
@@ -549,70 +1107,280 @@ function App() {
     }
   }
 
-    // Add a previously read book to finished-book history
-    async function addPastBook(event) {
-      event.preventDefault()
-
-      if (!pastBookTitle.trim() || !pastBookChapters) return
-
-      const chapters = Number(pastBookChapters)
-
-      if (!Number.isInteger(chapters) || chapters < 1) {
-        setError('Enter a valid positive whole number of chapters')
-        return
-      }
-
-      try {
-        setPastBookSaving(true)
-        setError('')
-
-        const response = await fetch('/api/reading-tracker/history', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            bookTitle: pastBookTitle,
-            totalChapters: chapters,
-            completedDate: pastBookDate,
-          }),
-        })
-
-        if (!response.ok) {
-          const data = await response.json()
-          throw new Error(data.error || 'Failed to add past book')
-        }
-
-        const book = await response.json()
-
-        setReadingTracker((current) => ({
-          ...current,
-          finished_books: [
-            ...(current?.finished_books || []),
-            book,
-          ].sort((a, b) => {
-            const dateA = a.completed_at.slice(0, 10)
-            const dateB = b.completed_at.slice(0, 10)
-
-            if (dateA !== dateB) {
-              return dateB.localeCompare(dateA)
-            }
-
-            return b.id - a.id
-          }),
-        }))
-
-        setPastBookTitle('')
-        setPastBookChapters('')
-        setPastBookDate(getToday())
-      } catch (err) {
-        setError(err.message)
-      } finally {
-        setPastBookSaving(false)
-      }
+  async function deleteReadingBook(bookId) {
+    if (!window.confirm('Remove this book and all of its chapter tasks?')) {
+      return
     }
 
-  async function reorderTasks(draggedId, targetId, date, currentTasks) {
+    try {
+      const response = await fetch(`/api/reading-tracker/${bookId}`, {
+        method: 'DELETE',
+      })
+
+      if (!response.ok) {
+        throw new Error('Failed to remove book')
+      }
+
+      await Promise.all([fetchReadingTracker(), fetchTasks()])
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  async function deleteFinishedBook(bookId) {
+    if (!window.confirm('Remove this book from your completed history?')) {
+      return
+    }
+
+    try {
+      const response = await fetch(`/api/reading-tracker/history/${bookId}`, {
+        method: 'DELETE',
+      })
+
+      if (!response.ok) {
+        throw new Error('Failed to remove finished book')
+      }
+
+      await Promise.all([fetchReadingTracker(), fetchTasks()])
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  // Add the next chapter to today's checklist
+  async function addNextChapter(bookId) {
+    try {
+      setAddingNextChapter(true)
+      setError('')
+
+      const response = await fetch('/api/daily-tasks/next-chapter', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ bookId }),
+      })
+
+      if (!response.ok) {
+        const data = await response.json()
+        throw new Error(data.error || 'Failed to add the next chapter')
+      }
+
+      // Refresh today's checklist and reading progress.
+      await Promise.all([
+        fetchTasks(),
+        fetchReadingTracker(),
+      ])
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setAddingNextChapter(false)
+    }
+  }
+
+  async function updateBookStatus(bookId, status) {
+    try {
+      setError('')
+
+      const response = await fetch(`/api/reading-tracker/${bookId}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ status }),
+      })
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}))
+        throw new Error(data.error || 'Failed to update book status')
+      }
+
+      await Promise.all([
+        fetchReadingTracker(),
+        fetchTasks(),
+      ])
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  function getNextChapterBook(task, currentTasks) {
+    if (
+      !task.default_task_id ||
+      !task.reading_chapter ||
+      !task.completed ||
+      !task.reading_advanced
+    ) {
+      return null
+    }
+
+    const book = readingData.books.find((item) =>
+      item.default_task_id === task.default_task_id &&
+      item.status === 'reading' &&
+      item.current_chapter === task.reading_chapter + 1
+    )
+
+    if (!book) return null
+
+    const nextChapterAlreadyAdded = currentTasks.some((item) =>
+      item.default_task_id === book.default_task_id &&
+      item.reading_chapter === book.current_chapter
+    )
+
+    return nextChapterAlreadyAdded ? null : book
+  }
+
+// Add a previously read book to finished-book history
+async function addPastBook(event) {
+  event.preventDefault()
+
+  if (!pastBookTitle.trim()) return
+
+  let chapters = null
+
+  if (pastBookChapters.trim()) {
+    chapters = Number(pastBookChapters)
+
+    if (!Number.isInteger(chapters) || chapters < 1) {
+      setError('Enter a valid positive whole number of chapters')
+      return
+    }
+  }
+
+  try {
+    setPastBookSaving(true)
+    setError('')
+
+    const response = await fetch('/api/reading-tracker/history', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        bookTitle: pastBookTitle,
+        totalChapters: chapters,
+        completedDate: pastBookDate || null,
+      }),
+    })
+
+    if (!response.ok) {
+      const data = await response.json()
+      throw new Error(data.error || 'Failed to add past book')
+    }
+
+    const book = await response.json()
+
+    setReadingData((current) => ({
+      ...current,
+      finished_books: [
+        ...current.finished_books,
+        book,
+      ].sort((a, b) => {
+        const dateA = a.completed_at?.slice(0, 10) || ''
+        const dateB = b.completed_at?.slice(0, 10) || ''
+
+        if (dateA !== dateB) {
+          return dateB.localeCompare(dateA)
+        }
+
+        return b.id - a.id
+      }),
+    }))
+
+    setPastBookTitle('')
+    setPastBookChapters('')
+    setPastBookDate('')
+  } catch (err) {
+    setError(err.message)
+  } finally {
+    setPastBookSaving(false)
+  }
+}
+
+
+  function calculateDropSlotIndex(event, hoveredTask, currentTasks) {
+    const remainingTasks = currentTasks.filter(
+      (task) => task.id !== draggedTaskId
+    )
+
+    const targetIndex = remainingTasks.findIndex(
+      (task) => task.id === hoveredTask.id
+    )
+
+    if (targetIndex === -1) return null
+
+    const rect = event.currentTarget.getBoundingClientRect()
+    const isAfter = event.clientY >= rect.top + rect.height / 2
+
+    return targetIndex + (isAfter ? 1 : 0)
+  }
+
+  function getTaskDropClass(task, currentTasks) {
+    if (
+      draggedTaskId === null ||
+      dropSlotIndex === null ||
+      task.id === draggedTaskId
+    ) {
+      return ''
+    }
+
+    const remainingTasks = currentTasks.filter(
+      (item) => item.id !== draggedTaskId
+    )
+
+    const taskIndex = remainingTasks.findIndex(
+      (item) => item.id === task.id
+    )
+
+    if (taskIndex === dropSlotIndex) {
+      return 'drop-slot-before'
+    }
+
+    if (
+      dropSlotIndex === remainingTasks.length &&
+      taskIndex === remainingTasks.length - 1
+    ) {
+      return 'drop-slot-after'
+    }
+
+    return ''
+  }
+
+  function dropTaskAtSlot(draggedId, slotIndex, date, currentTasks) {
+    const remainingTasks = currentTasks.filter(
+      (task) => task.id !== draggedId
+    )
+
+    if (remainingTasks.length === 0 || slotIndex === null) return
+
+    if (slotIndex >= remainingTasks.length) {
+      const lastTask = remainingTasks[remainingTasks.length - 1]
+
+      reorderTasks(
+        draggedId,
+        lastTask.id,
+        'after',
+        date,
+        currentTasks
+      )
+    } else {
+      reorderTasks(
+        draggedId,
+        remainingTasks[slotIndex].id,
+        'before',
+        date,
+        currentTasks
+      )
+    }
+  }
+
+  async function reorderTasks(
+    draggedId,
+    targetId,
+    position,
+    date,
+    currentTasks
+  ) {
     if (!draggedId || !targetId || draggedId === targetId) {
       return
     }
@@ -623,18 +1391,25 @@ function App() {
       (task) => task.id === draggedId
     )
 
-    const targetIndex = reorderedTasks.findIndex(
-      (task) => task.id === targetId
-    )
-
-    if (draggedIndex === -1 || targetIndex === -1) {
+    if (draggedIndex === -1) {
       return
     }
 
     const [draggedTask] = reorderedTasks.splice(draggedIndex, 1)
-    reorderedTasks.splice(targetIndex, 0, draggedTask)
 
-    // Update the appropriate list immediately
+    const targetIndex = reorderedTasks.findIndex(
+      (task) => task.id === targetId
+    )
+
+    if (targetIndex === -1) {
+      return
+    }
+
+    const insertIndex =
+      position === 'after' ? targetIndex + 1 : targetIndex
+
+    reorderedTasks.splice(insertIndex, 0, draggedTask)
+
     if (date === today) {
       setTasks(reorderedTasks)
     }
@@ -661,12 +1436,10 @@ function App() {
 
       const updatedTasks = await response.json()
 
-      // Synchronize the dashboard if today's order changed
       if (date === today) {
         setTasks(updatedTasks)
       }
 
-      // Synchronize the calendar if its selected date changed
       if (date === selectedDate) {
         setSelectedDayTasks(updatedTasks)
       }
@@ -674,7 +1447,6 @@ function App() {
       console.error('Error reordering tasks:', error)
       setError('Could not save task order. Please try again.')
 
-      // Restore the correct list from the backend
       if (date === today) {
         fetchTasks()
       }
@@ -702,11 +1474,15 @@ function App() {
         body: JSON.stringify({
           title: newCalendarTask,
           date: selectedDate,
+          category_id: newCalendarTaskCategoryId
+            ? Number(newCalendarTaskCategoryId)
+            : null,
         }),
       })
 
       if (!response.ok) {
-        throw new Error('Failed to add calendar task')
+        const data = await response.json().catch(() => ({}))
+        throw new Error(data.error || data.message || 'Failed to add calendar task')
       }
 
       const task = await response.json()
@@ -716,7 +1492,9 @@ function App() {
       if (selectedDate === today) {
         setTasks((currentTasks) => [...currentTasks, task])
       }
+
       setNewCalendarTask('')
+      setNewCalendarTaskCategoryId('')
 
       await fetchCalendarData()
     } catch (err) {
@@ -726,6 +1504,12 @@ function App() {
 
   // Start editing a calendar task
   function startEditingCalendarTask(task) {
+    setEditingTaskId(task.id)
+    setEditedTaskTitle(task.title)
+  }
+
+  // Start editing a dashboard task
+  function startEditingTask(task) {
     setEditingTaskId(task.id)
     setEditedTaskTitle(task.title)
   }
@@ -779,6 +1563,45 @@ function App() {
     }
   }
 
+  // Save an edited dashboard task
+  async function saveEditedTask(id) {
+    if (!editedTaskTitle.trim()) {
+      setError('Task title cannot be empty')
+      return
+    }
+
+    try {
+      setError('')
+
+      const response = await fetch(`/api/daily-tasks/${id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          title: editedTaskTitle,
+        }),
+      })
+
+      if (!response.ok) {
+        throw new Error('Failed to edit task')
+      }
+
+      const updatedTask = await response.json()
+
+      setTasks((currentTasks) =>
+        currentTasks.map((task) =>
+          task.id === id ? updatedTask : task
+        )
+      )
+
+      setEditingTaskId(null)
+      setEditedTaskTitle('')
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
   // Toggle completion for a selected-day task
   async function toggleCalendarTask(id, completed) {
     try {
@@ -810,6 +1633,7 @@ function App() {
             task.id === id ? updatedTask : task
           )
         )
+        await fetchReadingTracker()
       }
 
       await fetchCalendarData()
@@ -947,6 +1771,14 @@ function App() {
   const completedTasks = tasks.filter((task) => task.completed).length
   const totalTasks = tasks.length
 
+  const remainingTasks = totalTasks - completedTasks
+
+  const greeting = new Date().getHours() < 12
+    ? 'Good morning.'
+    : new Date().getHours() < 18
+      ? 'Good afternoon.'
+      : 'Good evening.'
+
   // History statistics
   const historyTotalTasks = historyData.reduce(
     (total, day) => total + day.total_tasks,
@@ -968,6 +1800,63 @@ function App() {
     (day) => day.total_tasks > 0
   ).length
 
+  // Weekly review  
+  const weeklyReviewData = (() => {
+    const today = new Date()
+    today.setHours(12, 0, 0, 0)
+
+    const weekDays = Array.from({ length: 7 }, (_, index) => {
+      const date = new Date(today)
+      date.setDate(today.getDate() - (6 - index))
+
+      const dateString = formatDate(date)
+
+      const dayData = historyData.find(
+        (day) => day.task_date === dateString
+      )
+
+      return {
+        date: dateString,
+        dayName: date.toLocaleDateString('en-US', {
+          weekday: 'short',
+        }),
+        totalTasks: dayData?.total_tasks ?? 0,
+        completedTasks: dayData?.completed_tasks ?? 0,
+      }
+    })
+
+    const totalTasks = weekDays.reduce(
+      (total, day) => total + day.totalTasks,
+      0
+    )
+
+    const completedTasks = weekDays.reduce(
+      (total, day) => total + day.completedTasks,
+      0
+    )
+
+    const completionRate = totalTasks === 0
+      ? 0
+      : Math.round((completedTasks / totalTasks) * 100)
+
+    const mostProductiveDay = [...weekDays].sort(
+      (a, b) => b.completedTasks - a.completedTasks
+    )[0]
+
+    return {
+      weekDays,
+      totalTasks,
+      completedTasks,
+      completionRate,
+      mostProductiveDay:
+        mostProductiveDay?.completedTasks > 0
+          ? mostProductiveDay
+          : null,
+    }
+  })()
+
+
+
   const completionPercentage = totalTasks === 0
     ? 0
     : Math.round((completedTasks / totalTasks) * 100)
@@ -985,7 +1874,7 @@ function App() {
   return (
     <div className="app-shell">
 
-      <aside className="sidebar">
+      <aside className={`sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}>
         <div className="sidebar-brand">
           <img
             src="/kaizen-logo.svg"
@@ -996,6 +1885,17 @@ function App() {
           <div className="brand-text">
             <h2>kaizen</h2>
           </div>
+
+          <button
+            className="sidebar-toggle"
+            onClick={() => setSidebarCollapsed((current) => !current)}
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            {sidebarCollapsed
+              ? <PanelLeftOpen size={18} />
+              : <PanelLeftClose size={18} />}
+          </button>
         </div>
 
         <div className="sidebar-section-label">
@@ -1003,18 +1903,28 @@ function App() {
         </div>
 
         <nav className="sidebar-nav">
-          {navigationItems.map((item) => (
-            <button
-              key={item.id}
-              className={`nav-item ${
-                activePage === item.id ? 'active' : ''
-              }`}
-              onClick={() => setActivePage(item.id)}
-            >
-              <span className="nav-icon">{item.icon}</span>
-              <span>{item.label}</span>
-            </button>
-          ))}
+          {navigationItems
+            .filter((item) =>
+              item.id === 'settings' || visiblePages[item.id]
+            )
+            .map((item) => {
+            const Icon = item.icon
+
+            return (
+              <button
+                key={item.id}
+                className={`nav-item ${
+                  activePage === item.id ? 'active' : ''
+                }`}
+                onClick={() => setActivePage(item.id)}
+                title={sidebarCollapsed ? item.label : undefined}
+                aria-label={item.label}
+              >
+                <Icon className="nav-icon" size={19} strokeWidth={1.8} />
+                <span>{item.label}</span>
+              </button>
+            )
+          })}
         </nav>
 
         <div className="sidebar-footer">
@@ -1026,16 +1936,35 @@ function App() {
       <div className="main-panel">
         <div className="dashboard">
 
+      
       <header className="dashboard-header">
         <div>
-          <p className="eyebrow">PERSONAL WORKSPACE</p>
-          <h1>
-            {activePage === 'dashboard'
-              ? workspaceName
-              : pageTitles[activePage]}
-          </h1>
-          <p className="date">{formattedDate}</p>
+          {activePage === 'dashboard' ? (
+            <>
+              <h1>{greeting}</h1>
+              <p className="date">
+                {formattedDate} · {dailyQuote}
+              </p>
+            </>
+          ) : (
+            <>
+              <h1>{pageTitles[activePage]}</h1>
+              <p className="date">
+                {pageDescriptions[activePage]}
+              </p>
+            </>
+          )}
         </div>
+
+        {activePage === 'dashboard' && (
+          <button
+            className="dashboard-calendar-button"
+            onClick={() => setActivePage('calendar')}
+          >
+            View calendar
+            <ArrowUpRight size={16} />
+          </button>
+        )}
       </header>
 
       {error && (
@@ -1046,172 +1975,376 @@ function App() {
 
       {activePage === 'dashboard' ? (
         <main className="dashboard-content">
+          <div className="dashboard-layout">
 
-        {/* Progress Overview */}
-        <section className="progress-card">
-          <div className="progress-header">
-            <div>
-              <p className="section-label">DAILY PROGRESS</p>
-              <h2>{completionPercentage}% completed</h2>
-              <p>
-                {completedTasks} of {totalTasks} tasks completed
-              </p>
-            </div>
+            {/* LEFT COLUMN: Daily Checklist */}
+            <div className="dashboard-main">
+              <section className="tasks-card">
+                <div className="section-header">
+                  <div>
+                    <p className="section-label">YOUR DAY</p>
+                    <h2>Today's Checklist</h2>
+                  </div>
 
-            <div className="progress-number">
-              {completionPercentage}%
-            </div>
-          </div>
+                  <span className="task-count">{totalTasks} tasks</span>
+                </div>
 
-          <div className="progress-track">
-            <div
-              className="progress-fill"
-              style={{ width: `${completionPercentage}%` }}
-            />
-          </div>
-        </section>
+                <form className="task-form" onSubmit={addTask}>
+                  <input
+                    type="text"
+                    value={newTask}
+                    onChange={(event) => setNewTask(event.target.value)}
+                    placeholder="What needs to get done?"
+                  />
 
-        {/* Daily Checklist */}
-        <section className="tasks-card">
-          <div className="section-header">
-            <div>
-              <p className="section-label">YOUR DAY</p>
-              <h2>Today's Checklist</h2>
-            </div>
+                  <select
+                    value={newTaskCategoryId}
+                    onChange={(event) => setNewTaskCategoryId(event.target.value)}
+                    aria-label="Task category"
+                  >
+                    <option value="">Uncategorized</option>
+                    {categories.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                      </option>
+                    ))}
+                  </select>
 
-            <span className="task-count">
-              {totalTasks} tasks
-            </span>
-          </div>
+                  <button type="submit">Add Task</button>
+                </form>
 
-          <form className="task-form" onSubmit={addTask}>
-            <input
-              type="text"
-              value={newTask}
-              onChange={(event) => setNewTask(event.target.value)}
-              placeholder="What needs to get done?"
-            />
+                {loading ? (
+                  <p className="empty-message">Loading your tasks...</p>
+                ) : filteredTasks.length === 0 ? (
+                  <p className="empty-message">
+                    {tasks.length === 0
+                      ? 'No tasks yet. Add something to get started!'
+                      : taskFilter === 'completed'
+                        ? 'No completed tasks yet.'
+                        : taskFilter === 'remaining'
+                          ? 'All tasks are completed. Great work!'
+                          : 'No tasks to display.'}
+                  </p>
+                ) : (
+                  <div
+                    className="task-list"
+                    onDragOver={(event) => {
+                      if (draggedTaskId === null) return
 
-            <button type="submit">Add Task</button>
-          </form>
+                      event.preventDefault()
+                      event.dataTransfer.dropEffect = 'move'
+                    }}
+                    onDrop={(event) => {
+                      event.preventDefault()
 
-          {loading ? (
-            <p className="empty-message">Loading your tasks...</p>
-          ) : tasks.length === 0 ? (
-            <p className="empty-message">
-              No tasks yet. Add something to get started!
-            </p>
-          ) : (
-          <div className="task-list">
-            {tasks.map((task) => (
-              <div
-                className={`task-item ${
-                  draggedTaskId === task.id ? 'dragging' : ''
-                } ${
-                  dragOverTaskId === task.id ? 'drag-over' : ''
-                }`}
-                key={task.id}
-                draggable={editingTaskId !== task.id}
-                onDragStart={(event) => {
-                  setDraggedTaskId(task.id)
-                  event.dataTransfer.effectAllowed = 'move'
-                  event.dataTransfer.setData('text/plain', String(task.id))
-                }}
-                onDragOver={(event) => {
-                  event.preventDefault()
-                  setDragOverTaskId(task.id)
-                }}
-                onDrop={(event) => {
-                  event.preventDefault()
+                      const draggedId = Number(
+                        event.dataTransfer.getData('text/plain')
+                      )
 
-                  const draggedId = Number(
-                    event.dataTransfer.getData('text/plain')
-                  )
+                      const slotIndex = dropSlotIndexRef.current
 
-                  reorderTasks(draggedId, task.id, today, tasks)
-
-                  setDraggedTaskId(null)
-                  setDragOverTaskId(null)
-                }}
-                onDragEnd={() => {
-                  setDraggedTaskId(null)
-                  setDragOverTaskId(null)
-                }}
-              >
-                <span className="drag-handle" aria-hidden="true">
-                  ⠿
-                </span>
-                {editingTaskId === task.id ? (
-                  <>
-                    <input
-                      type="text"
-                      value={editedTaskTitle}
-                      onChange={(event) =>
-                        setEditedTaskTitle(event.target.value)
+                      if (
+                        !draggedId ||
+                        slotIndex === null ||
+                        !tasks.some((task) => task.id === draggedId)
+                      ) {
+                        clearDragState()
+                        return
                       }
-                      autoFocus
-                    />
 
-                    <div className="task-actions">
-                      <button
-                        onClick={() => saveEditedTask(task.id)}
-                      >
-                        Save
-                      </button>
+                      dropTaskAtSlot(draggedId, slotIndex, today, tasks)
+                      clearDragState()
+                    }}
+                  >
+                    {filteredTasks.map((task) => (
+                      <div
+                        className={`task-item ${
+                          task.completed ? 'task-completed' : ''
+                        } ${
+                          draggedTaskId === task.id ? 'dragging' : ''
+                        } ${
+                          getTaskDropClass(task, tasks)
+                        }`}
+                        key={task.id}
+                        draggable={editingTaskId !== task.id}
+                        onClick={(event) => {
+                          if (
+                            editingTaskId === task.id ||
+                            event.target.closest('button, input')
+                          ) {
+                            return
+                          }
 
-                      <button
-                        onClick={() => {
-                          setEditingTaskId(null)
-                          setEditedTaskTitle('')
+                          toggleTask(task.id, !task.completed)
+                        }}
+                        onDragStart={(event) => {
+                          if (
+                            event.target.closest(
+                              'button, input, label, textarea, select'
+                            )
+                          ) {
+                            event.preventDefault()
+                            return
+                          }
+
+                          setDraggedTaskId(task.id)
+                          event.dataTransfer.effectAllowed = 'move'
+                          event.dataTransfer.setData(
+                            'text/plain',
+                            String(task.id)
+                          )
+                        }}
+                        onDragOver={(event) => {
+                          if (task.id === draggedTaskId) return
+
+                          event.preventDefault()
+
+                          const slotIndex = calculateDropSlotIndex(
+                            event,
+                            task,
+                            tasks
+                          )
+
+                          updateDropSlot(slotIndex)
+                        }}
+                        onDragEnd={() => {
+                          clearDragState()
                         }}
                       >
-                        Cancel
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <label className="task-label">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(task.completed)}
-                        onChange={(event) =>
-                          toggleTask(task.id, event.target.checked)
-                        }
-                      />
+                        <span className="drag-handle" aria-hidden="true">
+                          ⠿
+                        </span>
 
-                      <span className={task.completed ? 'completed' : ''}>
-                        {task.title}
-                      </span>
-                    </label>
+                        {editingTaskId === task.id ? (
+                          <>
+                            <input
+                              type="text"
+                              value={editedTaskTitle}
+                              onChange={(event) =>
+                                setEditedTaskTitle(event.target.value)
+                              }
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                  event.preventDefault()
+                                  saveEditedTask(task.id)
+                                }
 
-                    <div className="task-actions">
-                      <button
-                        className="edit-button"
-                        onClick={() => startEditingTask(task)}
-                        aria-label={`Edit ${task.title}`}
-                      >
-                        Edit
-                      </button>
+                                if (event.key === 'Escape') {
+                                  setEditingTaskId(null)
+                                  setEditedTaskTitle('')
+                                }
+                              }}
+                              autoFocus
+                            />
 
-                      <button
-                        className="delete-button"
-                        onClick={() => deleteTask(task.id)}
-                        aria-label={`Delete ${task.title}`}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  </>
+                            <div className="task-actions">
+                              <button onClick={() => saveEditedTask(task.id)}>
+                                Save
+                              </button>
+                              <button
+                                onClick={() => {
+                                  setEditingTaskId(null)
+                                  setEditedTaskTitle('')
+                                }}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <label className="task-label">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(task.completed)}
+                                onClick={(event) => event.stopPropagation()}
+                                onChange={(event) =>
+                                  toggleTask(task.id, event.target.checked)
+                                }
+                              />
+
+                              <span className={task.completed ? 'completed' : ''}>
+                                {task.title}
+                              </span>
+
+                              <TaskCategory
+                                categoryId={task.category_id}
+                                categories={categories}
+                                onChange={(categoryId) =>
+                                  updateTaskCategory(task.id, categoryId)
+                                }
+                              />
+                            </label>
+
+                            <div className="task-actions">
+                              {(() => {
+                                const nextBook = getNextChapterBook(task, tasks)
+
+                                return nextBook && (
+                                  <button
+                                    className="add-chapter-button"
+                                    onClick={(event) => {
+                                      event.stopPropagation()
+                                      addNextChapter(nextBook.id)
+                                    }}
+                                    disabled={addingNextChapter}
+                                  >
+                                    {addingNextChapter
+                                      ? 'Adding...'
+                                      : 'Add Next Chapter'}
+                                  </button>
+                                )
+                              })()}
+
+                              <button
+                                className="edit-button"
+                                onClick={() => startEditingTask(task)}
+                                aria-label={`Edit ${task.title}`}
+                              >
+                                Edit
+                              </button>
+
+                              <button
+                                className="delete-button"
+                                onClick={() => deleteTask(task.id)}
+                                aria-label={`Delete ${task.title}`}
+                                title={`Delete ${task.title}`}
+                              >
+                                <Trash2 size={16} strokeWidth={1.8} />
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 )}
-              </div>
-            ))}
+              </section>
+            </div>
+
+            {/* RIGHT COLUMN: Progress and Statistics */}
+            <aside className="dashboard-sidebar">
+
+              <section className="dashboard-overview">
+                <div className="overview-top">
+                  <div>
+                    <div className="overview-title">
+                      <Sparkles size={16} />
+                      <p className="section-label">DAILY OVERVIEW</p>
+                    </div>
+
+                    <h2>
+                      {completionPercentage === 100 && totalTasks > 0
+                        ? 'All done. Great work!'
+                        : remainingTasks === 0
+                          ? 'Ready when you are.'
+                          : 'Keep building momentum.'}
+                    </h2>
+
+                    <p className="overview-subtitle">
+                      {totalTasks === 0
+                        ? 'Add your first task and start making progress.'
+                        : `${completedTasks} of ${totalTasks} tasks completed today.`}
+                    </p>
+                  </div>
+
+                  <div
+                    className="overview-progress-ring"
+                    style={{
+                      '--progress': `${completionPercentage}%`,
+                    }}
+                  >
+                    <div className="overview-progress-ring-inner">
+                      <strong>{completionPercentage}%</strong>
+                      <span>complete</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="overview-progress-track">
+                  <div
+                    className="overview-progress-fill"
+                    style={{ width: `${completionPercentage}%` }}
+                  />
+                </div>
+
+                <div className="overview-footer">
+                  <span>
+                    {totalTasks === 0
+                      ? 'Your day starts here'
+                      : `${remainingTasks} ${
+                          remainingTasks === 1 ? 'task' : 'tasks'
+                        } remaining`}
+                  </span>
+
+                  <span>{completionPercentage}% complete</span>
+                </div>
+              </section>
+
+              <section className="dashboard-stats">
+                <button
+                  type="button"
+                  className={`dashboard-stat-card ${
+                    taskFilter === 'completed' ? 'stat-active' : ''
+                  }`}
+                  onClick={() =>
+                    setTaskFilter(
+                      taskFilter === 'completed' ? 'all' : 'completed'
+                    )
+                  }
+                  aria-pressed={taskFilter === 'completed'}
+                >
+                  <div className="stat-icon completed-stat-icon">
+                    <CheckCircle2 size={19} />
+                  </div>
+                  <div>
+                    <p>Completed</p>
+                    <h3>{completedTasks}</h3>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  className={`dashboard-stat-card ${
+                    taskFilter === 'remaining' ? 'stat-active' : ''
+                  }`}
+                  onClick={() =>
+                    setTaskFilter(
+                      taskFilter === 'remaining' ? 'all' : 'remaining'
+                    )
+                  }
+                  aria-pressed={taskFilter === 'remaining'}
+                >
+                  <div className="stat-icon remaining-stat-icon">
+                    <Clock3 size={19} />
+                  </div>
+                  <div>
+                    <p>Remaining</p>
+                    <h3>{remainingTasks}</h3>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  className={`dashboard-stat-card ${
+                    taskFilter === 'all' ? 'stat-active' : ''
+                  }`}
+                  onClick={() => setTaskFilter('all')}
+                  aria-pressed={taskFilter === 'all'}
+                >
+                  <div className="stat-icon total-stat-icon">
+                    <ListChecks size={19} />
+                  </div>
+                  <div>
+                    <p>Total tasks</p>
+                    <h3>{totalTasks}</h3>
+                  </div>
+                </button>
+              </section>
+
+            </aside>
           </div>
-
-          )}
-        </section>
-
-            </main>
+        </main>
       ) : activePage === 'calendar' ? (
         <main className="calendar-page">
 
@@ -1435,6 +2568,21 @@ function App() {
                 placeholder="Add a task for this day..."
               />
 
+              <select
+                value={newCalendarTaskCategoryId}
+                onChange={(event) =>
+                  setNewCalendarTaskCategoryId(event.target.value)
+                }
+                aria-label="Task category"
+              >
+                <option value="">Uncategorized</option>
+                {categories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+
               <button type="submit">Add Task</button>
             </form>
 
@@ -1446,44 +2594,88 @@ function App() {
                 No tasks for this day. Add something to get started!
               </p>
             ) : (
-            <div className="task-list">
+            <div
+              className="task-list"
+              onDragOver={(event) => {
+                if (draggedTaskId === null) return
+
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'move'
+              }}
+              onDrop={(event) => {
+                event.preventDefault()
+
+                const draggedId = Number(
+                  event.dataTransfer.getData('text/plain')
+                )
+
+                const slotIndex = dropSlotIndexRef.current
+
+                if (
+                  !draggedId ||
+                  slotIndex === null ||
+                  !selectedDayTasks.some((task) => task.id === draggedId)
+                ) {
+                  clearDragState()
+                  return
+                }
+
+                dropTaskAtSlot(
+                  draggedId,
+                  slotIndex,
+                  selectedDate,
+                  selectedDayTasks
+                )
+
+                clearDragState()
+              }}
+            >
               {selectedDayTasks.map((task) => (
-                <div className={`task-item ${
+                <div 
+                  className={`task-item ${
+                    task.completed ? 'task-completed' : ''
+                  } ${
                     draggedTaskId === task.id ? 'dragging' : ''
                   } ${
-                    dragOverTaskId === task.id ? 'drag-over' : ''
+                    getTaskDropClass(task, selectedDayTasks)
                   }`}
                   key={task.id}
                   draggable={editingTaskId !== task.id}
+                  onClick={(event) => {
+                    if (
+                      editingTaskId === task.id ||
+                      event.target.closest('button, input, label')
+                    ) {
+                      return
+                    }
+
+                    toggleCalendarTask(task.id, !task.completed)
+                  }}
                   onDragStart={(event) => {
+                    if (event.target.closest('button, input, label, textarea, select')) {
+                      event.preventDefault()
+                      return
+                    }
+
                     setDraggedTaskId(task.id)
                     event.dataTransfer.effectAllowed = 'move'
                     event.dataTransfer.setData('text/plain', String(task.id))
                   }}
                   onDragOver={(event) => {
-                    event.preventDefault()
-                    setDragOverTaskId(task.id)
-                  }}
-                  onDrop={(event) => {
+                    if (task.id === draggedTaskId) return
+
                     event.preventDefault()
 
-                    const draggedId = Number(
-                      event.dataTransfer.getData('text/plain')
-                    )
-
-                    reorderTasks(
-                      draggedId,
-                      task.id,
-                      selectedDate,
+                    const slotIndex = calculateDropSlotIndex(
+                      event,
+                      task,
                       selectedDayTasks
                     )
 
-                    setDraggedTaskId(null)
-                    setDragOverTaskId(null)
+                    updateDropSlot(slotIndex)
                   }}
                   onDragEnd={() => {
-                    setDraggedTaskId(null)
-                    setDragOverTaskId(null)
+                    clearDragState()
                   }}
                 >
                   <span className="drag-handle" aria-hidden="true">
@@ -1498,6 +2690,17 @@ function App() {
                         onChange={(event) =>
                           setEditedTaskTitle(event.target.value)
                         }
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault()
+                            saveEditedCalendarTask(task.id)
+                          }
+
+                          if (event.key === 'Escape') {
+                            setEditingTaskId(null)
+                            setEditedTaskTitle('')
+                          }
+                        }}
                         autoFocus
                       />
 
@@ -1532,9 +2735,34 @@ function App() {
                         <span className={task.completed ? 'completed' : ''}>
                           {task.title}
                         </span>
+
+                        <TaskCategory
+                          categoryId={task.category_id}
+                          categories={categories}
+                          onChange={(categoryId) =>
+                            updateTaskCategory(task.id, categoryId)
+                          }
+                        />
                       </label>
 
                       <div className="task-actions">
+                        {selectedDate === today && (() => {
+                          const nextBook = getNextChapterBook(task, selectedDayTasks)
+
+                          return nextBook && (
+                            <button
+                              className="add-chapter-button"
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                addNextChapter(nextBook.id)
+                              }}
+                              disabled={addingNextChapter}
+                            >
+                              {addingNextChapter ? 'Adding...' : 'Add Next Chapter'}
+                            </button>
+                          )
+                        })()}
+
                         <button
                           className="edit-button"
                           onClick={() => startEditingCalendarTask(task)}
@@ -1547,8 +2775,9 @@ function App() {
                           className="delete-button"
                           onClick={() => deleteCalendarTask(task.id)}
                           aria-label={`Delete ${task.title}`}
+                          title={`Delete ${task.title}`}
                         >
-                          ×
+                          <Trash2 size={16} strokeWidth={1.8} />
                         </button>
                       </div>
                     </>
@@ -1563,318 +2792,687 @@ function App() {
 
         </main>
       
-      ) : activePage === 'tasks' ? (
-        <main className="tasks-page">
+        ) : activePage === 'tasks' ? (
+          <main className="tasks-page">
+            <div className="tasks-management-layout">
+              {/* Left column: Recurring tasks */}
+              <div className="tasks-left-column">
+                <section className="tasks-management-card">
+                  <div className="section-header">
+                    <div>
+                      <p className="section-label">DAILY ROUTINE</p>
+                      <h2>Recurring Tasks</h2>
+                      <p className="description">
+                        These tasks automatically appear on newly
+                        initialized daily checklists.
+                      </p>
+                    </div>
 
-          {/* Page introduction */}
-          <section className="tasks-page-header">
-            <div>
-              <p className="section-label">TASK MANAGEMENT</p>
-              <h2>Manage Your Tasks</h2>
-              <p>
-                Organize your recurring tasks and manage the
-                activities that make up your daily routine.
-              </p>
-            </div>
-
-            <span className="task-count">
-              {defaultTasks.length} active templates
-            </span>
-          </section>
-
-          {/* Recurring tasks */}
-          <section className="tasks-management-card">
-            <div className="section-header">
-              <div>
-                <p className="section-label">DAILY ROUTINE</p>
-                <h2>Recurring Tasks</h2>
-                <p className="description">
-                  These tasks automatically appear on newly
-                  initialized daily checklists.
-                </p>
-              </div>
-            </div>
-
-            <form className="task-form" onSubmit={addDefaultTask}>
-              <input
-                type="text"
-                value={newDefaultTask}
-                onChange={(event) =>
-                  setNewDefaultTask(event.target.value)
-                }
-                placeholder="Add a recurring task..."
-              />
-
-              <button type="submit">Add Task</button>
-            </form>
-
-            {defaultTasks.length === 0 ? (
-              <p className="empty-message">
-                No recurring tasks yet. Add one to get started!
-              </p>
-            ) : (
-              <div className="task-list">
-                {defaultTasks.map((task) => (
-                  <div className="task-item" key={task.id}>
-                    <span>{task.title}</span>
-
-                    <button
-                      className="delete-button"
-                      onClick={() => deleteDefaultTask(task.id)}
-                      aria-label={`Remove recurring task ${task.title}`}
-                    >
-                      ×
-                    </button>
+                    <span className="task-count">
+                      {defaultTasks.filter((task) => task.active).length} active
+                      {' · '}
+                      {defaultTasks.filter((task) => !task.active).length} paused
+                    </span>
                   </div>
-                ))}
-              </div>
-            )}
-          </section>
 
-          {/* Task management information */}
-          <section className="tasks-info-card">
-            <h3>How recurring tasks work</h3>
-            <p>
-              Recurring tasks are templates for your daily checklists.
-              When a new date is initialized, your active templates
-              are copied into that day's checklist.
-            </p>
-            <p>
-              Removing a recurring task prevents it from appearing
-              on future newly initialized days. Existing daily
-              checklists remain unchanged.
-            </p>
-          </section>
+                  <form className="task-form" onSubmit={addDefaultTask}>
+                    <input
+                      type="text"
+                      value={newDefaultTask}
+                      onChange={(event) => setNewDefaultTask(event.target.value)}
+                      placeholder="Add a recurring task..."
+                    />
 
-              </main>
+                    <select
+                      value={newDefaultTaskCategoryId}
+                      onChange={(event) =>
+                        setNewDefaultTaskCategoryId(event.target.value)
+                      }
+                      aria-label="Recurring task category"
+                    >
+                      <option value="">Uncategorized</option>
+                      {categories.map((category) => (
+                        <option key={category.id} value={category.id}>
+                          {category.name}
+                        </option>
+                      ))}
+                    </select>
 
-              ) : activePage === 'reading' ? (
-                <main className="reading-page">
-                  {readingLoading ? (
-                    <p>Loading reading tracker...</p>
+                    <button type="submit">Add Task</button>
+                  </form>
+
+                  {defaultTasks.length === 0 ? (
+                    <p className="empty-message">
+                      No recurring tasks yet. Add one to get started!
+                    </p>
                   ) : (
-                    <>
-                      <section className="reading-current-card">
-                        <div className="section-header">
-                          <div>
-                            <p className="section-label">CURRENT BOOK</p>
-                            <h2>
-                              {readingTracker?.book_title || 'No active book'}
-                            </h2>
-                          </div>
+                    <div className="task-list">
+                      {defaultTasks.map((task) => (
+                        <div
+                          className={`task-item ${task.active ? '' : 'task-paused'}`}
+                          key={task.id}
+                        >
+                          {editingDefaultTaskId === task.id ? (
+                            <div className="recurring-task-edit">
+                              <input
+                                type="text"
+                                value={editedDefaultTaskTitle}
+                                onChange={(event) =>
+                                  setEditedDefaultTaskTitle(event.target.value)
+                                }
+                                onKeyDown={(event) => {
+                                  if (event.key === 'Enter') {
+                                    saveDefaultTaskEdit(task.id)
+                                  }
 
-                          <span className="task-count">
-                            {readingTracker?.status === 'reading'
-                              ? 'Currently reading'
-                              : readingTracker?.book_title
-                                ? 'Book completed'
-                                : 'Ready for a new book'}
-                          </span>
+                                  if (event.key === 'Escape') {
+                                    cancelEditingDefaultTask()
+                                  }
+                                }}
+                                autoFocus
+                              />
+
+                              <button
+                                type="button"
+                                className="recurring-save-button"
+                                onClick={() => saveDefaultTaskEdit(task.id)}
+                              >
+                                Save
+                              </button>
+
+                              <button
+                                type="button"
+                                className="recurring-cancel-button"
+                                onClick={cancelEditingDefaultTask}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <div className="recurring-task-title">
+                                <span>{task.title}</span>
+
+                                <TaskCategory
+                                  categoryId={task.category_id}
+                                  categories={categories}
+                                  onChange={(categoryId) =>
+                                    updateDefaultTaskCategory(task.id, categoryId)
+                                  }
+                                />
+                              </div>
+
+                              <div className="recurring-task-actions">
+                                <button
+                                  type="button"
+                                  className="recurring-edit-button"
+                                  onClick={() => startEditingDefaultTask(task)}
+                                  aria-label={`Edit ${task.title}`}
+                                >
+                                  Edit
+                                </button>
+
+                                <button
+                                  type="button"
+                                  className="recurring-toggle-button"
+                                  onClick={() =>
+                                    toggleDefaultTask(task.id, !task.active)
+                                  }
+                                  aria-label={`${task.active ? 'Pause' : 'Resume'} ${task.title}`}
+                                >
+                                  {task.active ? 'Pause' : 'Resume'}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  className="delete-button"
+                                  onClick={() => deleteDefaultTask(task.id)}
+                                  aria-label={`Remove recurring task ${task.title}`}
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            </>
+                          )}
                         </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
 
-                        {readingTracker?.status === 'reading' ? (
+                <section className="tasks-info-card">
+                  <h3>How recurring tasks work</h3>
+                  <p>
+                    Recurring tasks are templates for your daily checklists.
+                    When a new date is initialized, your active templates
+                    are copied into that day's checklist.
+                  </p>
+                  <p>
+                    Removing a recurring task prevents it from appearing
+                    on future newly initialized days. Existing daily
+                    checklists remain unchanged.
+                  </p>
+                </section>
+              </div>
+
+              {/* Right column: Task categories */}
+              <section className="category-management-card">
+                <div className="section-header">
+                  <div>
+                    <p className="section-label">ORGANIZATION</p>
+                    <h2>Task Categories</h2>
+                    <p className="description">
+                      Organize your tasks by class, project, or area of focus.
+                    </p>
+                  </div>
+
+                  <span className="task-count">
+                    {categories.length} categories
+                  </span>
+                </div>
+
+                <form className="category-create-form" onSubmit={addCategory}>
+                  <input
+                    type="text"
+                    value={newCategoryName}
+                    onChange={(event) => setNewCategoryName(event.target.value)}
+                    placeholder="New category name..."
+                    maxLength={40}
+                  />
+
+                  <div className="category-form-options">
+                    <CategoryIconPicker
+                      value={newCategoryIcon}
+                      onChange={setNewCategoryIcon}
+                    />
+
+                    <input
+                      type="color"
+                      value={newCategoryColor}
+                      onChange={(event) => setNewCategoryColor(event.target.value)}
+                      aria-label="Category color"
+                    />
+                  </div>
+
+                  <button type="submit" disabled={!newCategoryName.trim()}>
+                    <span>+</span> Create Category
+                  </button>
+                </form>
+
+                <div className="category-list">
+                  {categories.length === 0 ? (
+                    <div className="category-empty-state">
+                      <Folder size={25} />
+                      <p>No categories yet</p>
+                      <span>Create a category to organize your tasks.</span>
+                    </div>
+                  ) : (
+                    categories.map((category) => (
+                      <div className="category-item" key={category.id}>
+                        {editingCategoryId === category.id ? (
+                          <div className="category-edit-form">
+                            <input
+                              type="text"
+                              value={editedCategoryName}
+                              onChange={(event) =>
+                                setEditedCategoryName(event.target.value)
+                              }
+                              maxLength={40}
+                            />
+
+                            <div className="category-form-options">
+                              <CategoryIconPicker
+                                value={editedCategoryIcon}
+                                onChange={setEditedCategoryIcon}
+                              />
+
+                              <input
+                                type="color"
+                                value={editedCategoryColor}
+                                onChange={(event) =>
+                                  setEditedCategoryColor(event.target.value)
+                                }
+                                aria-label="Edit category color"
+                              />
+                            </div>
+
+                            <div className="category-edit-actions">
+                              <button
+                                type="button"
+                                className="recurring-save-button"
+                                onClick={() => saveCategoryEdit(category.id)}
+                              >
+                                Save
+                              </button>
+
+                              <button
+                                type="button"
+                                className="recurring-cancel-button"
+                                onClick={cancelEditingCategory}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
                           <>
+                            <div className="category-item-info">
+                              <div
+                                className="category-icon"
+                                style={{
+                                  color: category.color,
+                                  backgroundColor: `${category.color}20`,
+                                }}
+                              >
+                                <CategoryIcon name={category.icon} size={18} />
+                              </div>
+
+                              <span>{category.name}</span>
+                            </div>
+
+                            <div className="category-item-actions">
+                              <button
+                                type="button"
+                                className="recurring-edit-button"
+                                onClick={() => startEditingCategory(category)}
+                                aria-label={`Edit ${category.name}`}
+                              >
+                                Edit
+                              </button>
+
+                              <button
+                                type="button"
+                                className="delete-button"
+                                onClick={() => deleteCategory(category.id)}
+                                aria-label={`Delete ${category.name}`}
+                              >
+                                ×
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </section>
+            </div>
+          </main>
+              
+          ) : activePage === 'reading' ? (
+            <main className="reading-page">
+              {readingLoading ? (
+                <p>Loading reading tracker...</p>
+              ) : (
+                <>
+                  {/* Active and paused books */}
+                  {readingData.books.filter(
+                    (book) => book.status === 'reading' || book.status === 'paused'
+                  ).length === 0 ? (
+                    <section className="reading-current-card">
+                      <div className="section-header">
+                        <div>
+                          <p className="section-label">YOUR LIBRARY</p>
+                          <h2>No books being tracked</h2>
+                        </div>
+                      </div>
+                      <p className="description">
+                        Add a book below to start tracking your reading progress.
+                      </p>
+                    </section>
+                  ) : (
+                    readingData.books
+                      .filter(
+                        (book) => book.status === 'reading' || book.status === 'paused'
+                      )
+                      .map((book) => {
+                        const progress = book.status === 'completed'
+                          ? 100
+                          : Math.round(
+                              ((book.current_chapter - 1) / book.total_chapters) * 100
+                            )
+
+                        const remaining = Math.max(
+                          0,
+                          book.total_chapters - book.current_chapter + 1
+                        )
+
+                        return (
+                          <section className="reading-current-card" key={book.id}>
+                            <div className="section-header">
+                              <div>
+                                <p className="section-label">
+                                  {book.status === 'reading'
+                                    ? 'CURRENTLY READING'
+                                    : 'PAUSED BOOK'}
+                                </p>
+                                <h2>{book.book_title}</h2>
+                              </div>
+
+                              <span className="task-count">
+                                {book.status === 'reading' ? 'Reading' : 'Paused'}
+                              </span>
+                            </div>
+
                             <div className="reading-progress-details">
                               <strong>
-                                Next chapter: {readingTracker.current_chapter} of {readingTracker.total_chapters}
+                                {book.status === 'reading'
+                                  ? `Next chapter: ${book.current_chapter} of ${book.total_chapters}`
+                                  : `Progress: ${book.current_chapter - 1} of ${book.total_chapters} chapters`}
                               </strong>
-                              <span>
-                                {Math.round(
-                                  ((readingTracker.current_chapter - 1) /
-                                    readingTracker.total_chapters) * 100
-                                )}% complete
-                              </span>
+                              <span>{progress}% complete</span>
                             </div>
 
                             <div className="reading-progress-track">
                               <div
                                 className="reading-progress-fill"
-                                style={{
-                                  width: `${
-                                    ((readingTracker.current_chapter - 1) /
-                                      readingTracker.total_chapters) * 100
-                                  }%`
-                                }}
+                                style={{ width: `${progress}%` }}
                               />
                             </div>
 
                             <p className="reading-remaining">
-                              {readingTracker.total_chapters - readingTracker.current_chapter + 1} chapters remaining.
+                              {book.status === 'reading'
+                                ? `${remaining} ${remaining === 1 ? 'chapter' : 'chapters'} remaining.`
+                                : `${remaining} ${remaining === 1 ? 'chapter' : 'chapters'} remaining.`}
                             </p>
 
-                            <p className="description">
-                              Complete your reading task to advance to the next chapter.
-                            </p>
-                          </>
-                        ) : readingTracker?.book_title ? (
-                          <>
-                            <div className="reading-progress-details">
-                              <strong>All {readingTracker.total_chapters} chapters completed</strong>
-                              <span>100% complete</span>
+                            {book.status === 'reading' && (
+                              <p className="description">
+                                Complete this book's scheduled chapter to advance its progress.
+                              </p>
+                            )}
+
+                            <div className="reading-book-actions">
+                              {book.status === 'reading' ? (
+                                <button
+                                  className="edit-button"
+                                  onClick={() => updateBookStatus(book.id, 'paused')}
+                                >
+                                  Pause book
+                                </button>
+                              ) : (
+                                <button
+                                  className="dashboard-calendar-button"
+                                  onClick={() => updateBookStatus(book.id, 'reading')}
+                                >
+                                  Resume reading
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                className="icon-button delete-button"
+                                onClick={() => deleteReadingBook(book.id)}
+                                title="Remove book"
+                                aria-label={`Remove ${book.book_title}`}
+                              >
+                                <Trash2 size={16} />
+                              </button>
                             </div>
-
-                            <div className="reading-progress-track">
-                              <div
-                                className="reading-progress-fill"
-                                style={{ width: '100%' }}
-                              />
-                            </div>
-
-                            <p className="description">
-                              You've finished {readingTracker.book_title}! Add another book below to continue.
-                            </p>
-                          </>
-                        ) : (
-                          <p className="description">
-                            Add a book below to start tracking your reading progress.
-                          </p>
-                        )}
-                      </section>
-
-                      {readingTracker?.status === 'reading' ? (
-                        <section className="reading-form-card">
-                          <p className="section-label">CURRENTLY READING</p>
-                          <h2>Finish your current book first</h2>
-                          <p className="description">
-                            Once you complete all {readingTracker.total_chapters} chapters
-                            of {readingTracker.book_title}, you'll be able to add your next book.
-                          </p>
-                        </section>
-                      ) : (
-                        <section className="reading-form-card">
-                          <p className="section-label">NEW BOOK</p>
-                          <h2>Start a new book</h2>
-
-                          <form className="task-form" onSubmit={addReadingBook}>
-                            <input
-                              type="text"
-                              value={readingBookTitle}
-                              onChange={(event) => setReadingBookTitle(event.target.value)}
-                              placeholder="Book title"
-                              required
-                            />
-
-                            <input
-                              type="number"
-                              min="1"
-                              step="1"
-                              value={readingTotalChapters}
-                              onChange={(event) => setReadingTotalChapters(event.target.value)}
-                              placeholder="Total chapters"
-                              required
-                            />
-
-                            <button type="submit" disabled={readingSaving}>
-                              {readingSaving ? 'Saving...' : 'Add Book'}
-                            </button>
-                          </form>
-
-                          <p className="description">
-                            Your new book will start at Chapter 1.
-                          </p>
-                        </section>
-                    )}
-                      <section className="reading-history-card">
-                        <div className="section-header">
-                          <div>
-                            <p className="section-label">YOUR LIBRARY</p>
-                            <h2>Finished Books</h2>
-                          </div>
-
-                          <span className="task-count">
-                            {readingTracker?.finished_books?.length || 0} books
-                          </span>
-                        </div>
-
-                        {!readingTracker?.finished_books ||
-                        readingTracker.finished_books.length === 0 ? (
-                          <p className="empty-message">
-                            You haven't finished any books yet. Completed books will appear here.
-                          </p>
-                        ) : (
-                          <div className="reading-history-list">
-                            {readingTracker.finished_books.map((book) => (
-                              <div className="reading-history-item" key={book.id}>
-                                <div>
-                                  <strong>{book.book_title}</strong>
-                                  <p>{book.total_chapters} chapters</p>
-                                </div>
-
-                                <span>
-                                  {new Date(book.completed_at.replace(' ', 'T') + 'Z')
-                                    .toLocaleDateString('en-US', {
-                                      month: 'short',
-                                      day: 'numeric',
-                                      year: 'numeric',
-                                    })}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </section>
-                                            <section className="reading-form-card">
-                        <p className="section-label">READING HISTORY</p>
-                        <h2>Add a previously read book</h2>
-
-                        <form className="task-form" onSubmit={addPastBook}>
-                          <input
-                            type="text"
-                            value={pastBookTitle}
-                            onChange={(event) =>
-                              setPastBookTitle(event.target.value)
-                            }
-                            placeholder="Book title"
-                            required
-                          />
-
-                          <input
-                            type="number"
-                            min="1"
-                            step="1"
-                            value={pastBookChapters}
-                            onChange={(event) =>
-                              setPastBookChapters(event.target.value)
-                            }
-                            placeholder="Total chapters"
-                            required
-                          />
-
-                          <input
-                            type="date"
-                            value={pastBookDate}
-                            onChange={(event) =>
-                              setPastBookDate(event.target.value)
-                            }
-                            required
-                          />
-
-                          <button type="submit" disabled={pastBookSaving}>
-                            {pastBookSaving ? 'Saving...' : 'Add to History'}
-                          </button>
-                        </form>
-
-                        <p className="description">
-                          Add books you've read before using this tracker.
-                          This won't affect your current reading progress.
-                        </p>
-                      </section>
-                    </>
+                          </section>
+                        )
+                      })
                   )}
-                </main>
+
+                  {/* Add a new book */}
+                  <section className="reading-form-card">
+                    <p className="section-label">NEW BOOK</p>
+                    <h2>Start another book</h2>
+
+                    <form className="task-form" onSubmit={addReadingBook}>
+                      <input
+                        type="text"
+                        value={readingBookTitle}
+                        onChange={(event) => setReadingBookTitle(event.target.value)}
+                        placeholder="Book title"
+                        required
+                      />
+
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={readingTotalChapters}
+                        onChange={(event) => setReadingTotalChapters(event.target.value)}
+                        placeholder="Total chapters"
+                        required
+                      />
+
+                      <input
+                        type="number"
+                        min="1"
+                        max={readingTotalChapters || undefined}
+                        step="1"
+                        value={readingCurrentChapter}
+                        onChange={(event) => setReadingCurrentChapter(event.target.value)}
+                        placeholder="Next chapter to read"
+                        required
+                      />
+
+                      <button type="submit" disabled={readingSaving}>
+                        {readingSaving ? 'Saving...' : 'Add Book'}
+                      </button>
+                    </form>
+
+                    <p className="description">
+                      Enter the next chapter you need to read. You can start at Chapter 1
+                      or pick up where you left off. Each book has its own chapter progress
+                      and recurring daily task.
+                    </p>
+                  </section>
+
+                  {/* Finished books */}
+                  <section className="reading-history-card">
+                    <div className="section-header">
+                      <div>
+                        <p className="section-label">YOUR LIBRARY</p>
+                        <h2>Finished Books</h2>
+                      </div>
+
+                      <span className="task-count">
+                        {readingData.finished_books.length} books
+                      </span>
+                    </div>
+
+                    {readingData.finished_books.length === 0 ? (
+                      <p className="empty-message">
+                        You haven't finished any books yet. Completed books will appear here.
+                      </p>
+                    ) : (
+                      <div className="reading-history-list">
+                        {readingData.finished_books.map((book) => (
+                          <div className="reading-history-item" key={book.id}>
+                            <div className="reading-history-info">
+                              <strong>{book.book_title}</strong>
+                              {book.total_chapters
+                                ? <p>{book.total_chapters} chapters</p>
+                                : <p>Chapter count not recorded</p>}
+                            </div>
+
+                            <div className="reading-history-actions">
+                              <span>
+                                {book.completed_at
+                                  ? new Date(book.completed_at.replace(' ', 'T') + 'Z')
+                                      .toLocaleDateString('en-US', {
+                                        month: 'short',
+                                        day: 'numeric',
+                                        year: 'numeric',
+                                      })
+                                  : 'Date not recorded'}
+                              </span>
+
+                              <button
+                                type="button"
+                                className="icon-button delete-button"
+                                onClick={() => deleteFinishedBook(book.id)}
+                                title="Remove from completed history"
+                                aria-label={`Remove ${book.book_title} from completed history`}
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Manually add a previously read book */}
+                  <section className="reading-form-card">
+                    <p className="section-label">READING HISTORY</p>
+                    <h2>Add a previously read book</h2>
+
+                    <form className="task-form" onSubmit={addPastBook}>
+                      <input
+                        type="text"
+                        value={pastBookTitle}
+                        onChange={(event) => setPastBookTitle(event.target.value)}
+                        placeholder="Book title"
+                        required
+                      />
+
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={pastBookChapters}
+                        onChange={(event) => setPastBookChapters(event.target.value)}
+                        placeholder="Total chapters"
+                      />
+
+                      <input
+                        type="date"
+                        value={pastBookDate}
+                        onChange={(event) => setPastBookDate(event.target.value)}
+                      />
+
+                      <button type="submit" disabled={pastBookSaving}>
+                        {pastBookSaving ? 'Saving...' : 'Add to History'}
+                      </button>
+                    </form>
+
+                    <p className="description">
+                      Add books you've read before without affecting your active reading progress.
+                    </p>
+                  </section>
+                </>
+              )}
+            </main>
+
 
               ) : activePage === 'history' ? (
                 <main className="history-page">
+              
+                {/* Weekly Review */}
+                <section className="weekly-review-card">
+                  <div className="section-header">
+                    <div>
+                      <p className="section-label">YOUR WEEK AT A GLANCE</p>
+                      <h2>Weekly Review</h2>
+                      <p className="weekly-review-subtitle">
+                        {weeklyReviewData.weekDays[0]?.date &&
+                          new Date(
+                            `${weeklyReviewData.weekDays[0].date}T12:00:00`
+                          ).toLocaleDateString('en-US', {
+                            month: 'short',
+                            day: 'numeric',
+                          })}
+                        {' — '}
+                        {new Date().toLocaleDateString('en-US', {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                        })}
+                      </p>
+                    </div>
 
-          {/* History overview */}
-          <section className="history-intro">
-            <p className="section-label">YOUR PROGRESS</p>
-            <h2>Productivity History</h2>
-            <p>
-              Review your daily activity and see how consistently
-              you're completing your tasks.
-            </p>
-          </section>
+                    <span className="task-count">This week</span>
+                  </div>
+
+                  {historyLoading ? (
+                    <p className="empty-message">Loading weekly review...</p>
+                  ) : (
+                    <>
+                      <div className="weekly-review-stats">
+                        <div className="weekly-review-stat">
+                          <span>COMPLETED</span>
+                          <strong>{weeklyReviewData.completedTasks}</strong>
+                          <p>of {weeklyReviewData.totalTasks} tasks</p>
+                        </div>
+
+                        <div className="weekly-review-stat">
+                          <span>COMPLETION RATE</span>
+                          <strong>{weeklyReviewData.completionRate}%</strong>
+                          <p>For this week</p>
+                        </div>
+
+                        <div className="weekly-review-stat">
+                          <span>TOP DAY</span>
+                          <strong>
+                            {weeklyReviewData.mostProductiveDay?.dayName ?? '—'}
+                          </strong>
+                          <p>
+                            {weeklyReviewData.mostProductiveDay
+                              ? `${weeklyReviewData.mostProductiveDay.completedTasks} tasks completed`
+                              : 'No completed tasks yet'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="weekly-review-breakdown">
+                        <div className="weekly-review-breakdown-header">
+                          <strong>Daily progress</strong>
+                          <span>Monday – Sunday</span>
+                        </div>
+
+                        <div className="weekly-review-days">
+                          {weeklyReviewData.weekDays.map((day) => {
+                            const percentage = day.totalTasks === 0
+                              ? 0
+                              : Math.round(
+                                  (day.completedTasks / day.totalTasks) * 100
+                                )
+
+                            return (
+                              <div className="weekly-review-day" key={day.date}>
+                                <span>{day.dayName}</span>
+
+                                <div className="weekly-review-day-track">
+                                  <div
+                                    style={{ height: `${percentage}%` }}
+                                  />
+                                </div>
+
+                                <strong>{day.completedTasks}</strong>
+                              </div>
+                            )
+                          })}
+                        </div>
+
+                        <div className="weekly-review-insight">
+                          <div className="weekly-review-insight-icon">
+                            <Sparkles size={17} />
+                          </div>
+
+                          <div>
+                            <strong>Weekly insight</strong>
+                            <p>
+                              {weeklyReviewData.totalTasks === 0
+                                ? "Your week is just getting started. Add some tasks to begin tracking your progress."
+                                : weeklyReviewData.completionRate >= 80
+                                  ? "Excellent consistency this week. Keep maintaining the habits that are working."
+                                  : weeklyReviewData.completionRate >= 50
+                                    ? "You're making progress. Focus on completing a few more of your outstanding tasks each day."
+                                    : "Consider simplifying your daily task list and prioritizing the most important tasks first."}
+                            </p>
+                          </div>
+                        </div>
+
+                      </div>
+                    </>
+                  )}
+                </section>
+
 
           {/* Statistics */}
           <section className="history-stats">
@@ -1974,36 +3572,105 @@ function App() {
       ) : activePage === 'settings' ? (
         <main className="settings-page">
 
-          <section className="settings-intro">
-            <p className="section-label">PREFERENCES</p>
-            <h2>Workspace Settings</h2>
-            <p>
-              Customize your productivity dashboard and
-              personalize how you organize your time.
-            </p>
-          </section>
-
           <section className="settings-card">
             <div className="settings-section-heading">
-              <h3>General</h3>
-              <p>Customize your personal workspace.</p>
+              <h3>Theme & Appearance</h3>
+              <p>Personalize the look and colors of your workspace.</p>
             </div>
 
             <div className="setting-item">
               <div>
-                <strong>Workspace name</strong>
-                <p>Choose a name for your dashboard.</p>
+                <strong>Color theme</strong>
+                <p>Switch between dark and light appearance.</p>
+              </div>
+
+              <select
+                value={theme}
+                onChange={(event) => setTheme(event.target.value)}
+              >
+                <option value="dark">Dark</option>
+                <option value="light">Light</option>
+              </select>
+            </div>
+
+            <div className="setting-item">
+              <div>
+                <strong>Primary accent</strong>
+                <p>Buttons, navigation, and progress indicators.</p>
               </div>
 
               <input
-                type="text"
-                value={workspaceName}
-                onChange={(event) =>
-                  setWorkspaceName(event.target.value)
-                }
-                placeholder="Workspace name"
+                className="accent-color-picker"
+                type="color"
+                value={accentColor}
+                onChange={(event) => setAccentColor(event.target.value)}
+                aria-label="Choose primary accent color"
               />
             </div>
+
+            <div className="setting-item">
+              <div>
+                <strong>Secondary accent</strong>
+                <p>Completion indicators and success states.</p>
+              </div>
+
+              <input
+                className="accent-color-picker"
+                type="color"
+                value={secondaryAccentColor}
+                onChange={(event) => setSecondaryAccentColor(event.target.value)}
+                aria-label="Choose secondary accent color"
+              />
+            </div>
+
+            <div className="appearance-preview">
+              <span>Color preview</span>
+              <div className="appearance-preview-colors">
+                <span style={{ background: accentColor }} />
+                <span style={{ background: secondaryAccentColor }} />
+              </div>
+            </div>
+          </section>
+
+          <section className="settings-card">
+            <div className="settings-section-heading">
+              <h3>Sidebar Pages</h3>
+              <p>Choose which pages appear in your workspace navigation.</p>
+            </div>
+
+            {navigationItems
+              .filter((item) => item.id !== 'settings')
+              .map((item) => {
+                const Icon = item.icon
+
+                return (
+                  <div className="setting-item" key={item.id}>
+                    <div className="setting-page-label">
+                      <Icon size={18} />
+                      <div>
+                        <strong>{item.label}</strong>
+                        <p>
+                          Show {item.label.toLowerCase()} in the sidebar.
+                        </p>
+                      </div>
+                    </div>
+
+                    <label className="setting-toggle">
+                      <input
+                        type="checkbox"
+                        checked={visiblePages[item.id]}
+                        onChange={(event) => {
+                          setVisiblePages((current) => ({
+                            ...current,
+                            [item.id]: event.target.checked,
+                          }))
+                        }}
+                      />
+                      <span className="setting-toggle-slider" />
+                    </label>
+                  </div>
+                )
+              })}
           </section>
 
           <section className="settings-card">

@@ -1,108 +1,84 @@
 # Kaizen – Personal Productivity Dashboard
 
-A personal productivity and task management application built with React, Vite, Node.js, Express, and SQLite. Kaizen provides a centralized personal workspace for managing daily tasks, building consistent habits, organizing schedules, tracking reading progress, and monitoring productivity over time.
+Kaizen is a personal productivity and task management application built with React, Vite, Node.js, Express, and SQLite. It provides a centralized workspace for managing daily tasks, organizing recurring responsibilities, tracking reading progress, and reviewing productivity over time.
+
+The application features a customizable interface, interactive calendar, drag-and-drop task organization, and persistent local data storage.
 
 ## Features
 
-### Daily Dashboard
-- View, add, edit, complete, and delete tasks on daily checklists.
-- Monitor daily productivity through task completion statistics and progress indicators.
-- Reorder tasks using drag-and-drop functionality.
-- Automatically synchronize task ordering between the Dashboard and Calendar for the same date.
-
-### Recurring Task Management
-- Create, edit, and remove recurring task templates.
-- Automatically populate daily checklists with recurring tasks.
-- Synchronize newly created recurring tasks with today's and future checklists.
-- Preserve existing tasks and completion statuses during synchronization.
-- Leave past checklists unchanged when recurring tasks are modified.
+### Dashboard
+- **Daily Task Management:** Create, edit, complete, and delete daily tasks.
+- **Drag-and-Drop Reordering:** Reorganize tasks by dragging them into your preferred order.
+- **Task Categories:** Assign categories to tasks using customizable names, icons, and colors.
+- **Category Assignment:** Change task categories directly from the Dashboard.
+- **Recurring Task Integration:** Automatically generate daily tasks from recurring task templates.
+- **Progress Tracking:** View daily completion progress and task statistics.
+- **Task Organization:** Keep daily responsibilities organized in a centralized dashboard.
 
 ### Calendar
-- View tasks by date using monthly and weekly calendar views.
-- Navigate between calendar months and weeks.
-- Select individual dates to view and manage their associated checklists.
-- Add, edit, complete, delete, and reorder tasks for individual dates.
-- View daily task completion indicators directly within the calendar.
+- **Calendar Views:** Navigate tasks using monthly and weekly calendar views.
+- **Date-Based Tasks:** View, create, edit, complete, and delete tasks associated with specific dates.
+- **Task Reordering:** Organize tasks within calendar dates using drag-and-drop.
+- **Category Management:** Assign and update task categories directly from the Calendar.
+- **Daily Summaries:** Review the tasks associated with a selected date.
+
+### Recurring Tasks
+- **Task Templates:** Create reusable tasks that automatically populate daily checklists.
+- **Category Inheritance:** New daily tasks inherit the category assigned to their recurring template.
+- **Template Management:** Edit, delete, and organize recurring tasks.
+- **Persistent Synchronization:** Existing daily tasks retain their completion status and category assignments when recurring templates are changed.
+- **Historical Preservation:** Previously generated checklists remain unchanged when recurring templates are updated.
+
+### Category Management
+- Create, edit, and delete custom categories.
+- Customize category names, icons, and colors.
+- Assign categories to both recurring and daily tasks.
+- Update category assignments directly from task lists.
+- Automatically remove category assignments when a category is deleted.
 
 ### Reading Tracker
-- Track a currently active book and monitor reading progress by chapter.
-- View reading progress through percentage-based progress indicators.
-- Update reading progress as chapters are completed.
-- Archive completed books into reading history.
-- Start tracking new books.
-- Manually add previously completed books to reading history.
-- Review previously finished books.
+- Track books currently being read and books that have been finished.
+- Monitor reading progress and chapter completion.
+- Organize reading activity in a dedicated workspace.
+- Integrate reading progress with task management.
 
-### Productivity History
-- Review daily task completion over the previous 30 days.
-- Monitor completion rates and overall productivity statistics.
-- Track active days and total completed tasks.
-- Review historical daily checklists and completion progress.
+### History and Statistics
+- Review historical task activity.
+- Track completed and incomplete tasks.
+- View productivity statistics over time.
+- Review recent productivity through historical summaries.
 
-### Settings
-- Customize workspace preferences, including the workspace name.
-- Configure the default calendar view.
-- Choose the first day of the week.
-- View local database connection status.
+### Settings and Customization
+- Customize the application's appearance.
+- Switch between light and dark themes.
+- Personalize primary and secondary accent colors.
+- Configure workspace and calendar preferences.
+- Persist user preferences across sessions.
 
-### User Interface
-- Dark-themed interface with a consistent visual design.
-- Custom Kaizen branding featuring an Omega (Ω) and Pi (π) logo.
-- Violet and mint accent colors.
-- Responsive layouts for different screen sizes.
-- Sidebar navigation across the application's main features.
+## Technology Stack
 
-### Data Persistence and Backend
-- Store tasks, recurring task templates, reading progress, and historical records in SQLite.
-- Use Express.js REST API endpoints to manage application data.
-- Persist workspace and calendar preferences using browser local storage.
-- Implement error handling and loading states for API requests.
+| Layer | Technologies |
+|---|---|
+| Frontend | React, Vite, JavaScript |
+| Styling | CSS |
+| Icons | Lucide React |
+| Backend | Node.js, Express |
+| Database | SQLite, better-sqlite3 |
+| API Communication | REST API, Fetch API |
+| Preferences | Browser localStorage |
 
-## Technologies
+## Architecture
 
-**Frontend**
-- React
-- JavaScript (ES6+)
-- Vite
-- HTML5
-- CSS3
-- Fetch API
-- Browser Local Storage
+Kaizen uses a client-server architecture.
 
-**Backend**
-- Node.js
-- Express.js
-- SQLite
-- better-sqlite3
-- REST APIs
+- **React frontend:** Handles application state, user interactions, navigation, and interface rendering.
+- **Express backend:** Provides REST API endpoints for task management, categories, reading progress, and historical data.
+- **SQLite database:** Persists tasks, recurring templates, categories, and reading tracker data.
+- **localStorage:** Stores client-side preferences such as theme and appearance settings.
 
-**Development Tools**
-- Git
-- GitHub
-- npm
+The frontend communicates with the backend through HTTP requests, while SQLite provides persistent application data.
 
-## Project Structure
-
-```text
-task-tracker/
-├── public/
-│   └── kaizen-logo.svg
-├── server/
-│   ├── database/
-│   │   └── db.js
-│   ├── routes/
-│   │   ├── dailyTasks.js
-│   │   └── readingTracker.js
-│   └── server.js
-├── src/
-│   ├── App.jsx
-│   ├── App.css
-│   └── ...
-├── package.json
-└── README.md
-```
-
-## Running Locally
+## Getting Started
 
 ### Prerequisites
 - Node.js
@@ -113,68 +89,41 @@ task-tracker/
 Clone the repository:
 
 ```bash
-git clone <repository-url>
+git clone <YOUR_REPOSITORY_URL>
 cd task-tracker
 ```
 
-Install frontend dependencies:
+Install dependencies:
 
 ```bash
 npm install
 ```
 
-Install backend dependencies:
+Start the frontend and backend using the development scripts configured in the project.
 
-```bash
-cd server
-npm install
-```
+> The application requires both the React development server and Express backend to be running.
 
-### Start the Application
+## Project Goals
 
-Start the Express backend from the `server` directory:
+Kaizen is designed to provide a streamlined, customizable productivity workspace while exploring practical full-stack development concepts, including:
 
-```bash
-node server.js
-```
+- Component-based frontend development.
+- REST API design and integration.
+- Relational database design and persistence.
+- Asynchronous state management.
+- Drag-and-drop interactions.
+- Recurring task generation and synchronization.
+- Responsive interface design.
+- Data organization and productivity tracking.
 
-In a separate terminal, return to the project root and start the Vite development server:
+## Future Development
 
-```bash
-npm run dev
-```
+Potential future enhancements include:
+- Deeper calendar integrations.
+- Advanced productivity analytics.
+- Additional task organization and filtering.
+- AI-assisted task planning and productivity insights.
 
-Open the local URL provided by Vite in your browser.
+---
 
-## Functionality Tests
-
-The following functionality has been manually tested:
-
-### Daily Tasks and Recurring Tasks
-- [x] Add, complete, and delete daily tasks.
-- [x] Create and remove recurring task templates.
-- [x] Automatically populate today's checklist with recurring tasks.
-- [x] Synchronize newly added recurring tasks with today's checklist.
-- [x] Populate previously initialized future checklists with missing recurring tasks.
-- [x] Preserve existing tasks and completion statuses during synchronization.
-- [x] Leave past checklists unchanged.
-
-### Calendar
-- [x] Add, complete, and delete tasks on selected calendar dates.
-- [x] Navigate between calendar months and weeks.
-- [x] Select calendar dates and view their associated checklists.
-- [x] Reorder tasks using drag-and-drop.
-- [x] Synchronize today's task ordering between Calendar and Dashboard.
-- [x] Persist task ordering after refreshing the application.
-- [x] Preserve historical task ordering when modifying past checklists.
-
-### Productivity and Preferences
-- [x] View task completion summaries across calendar dates.
-- [x] Persist workspace and calendar preferences using local storage.
-- [x] Persist task and checklist data using SQLite.
-
-## Future Enhancements
-
-- Apple Calendar integration.
-- Additional productivity analytics and visualizations.
-- Further UI and usability improvements.
+**Kaizen** – Continuous improvement, one task at a time.

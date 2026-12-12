@@ -4,6 +4,8 @@ const router = express.Router();
 
 const db = require('../database/db');
 
+const { syncReadingProgress, getToday } = require('./reading-progress');
+
 
 // GET checklist for a specific date
 router.get('/', (req, res) => {
@@ -39,14 +41,24 @@ router.get('/', (req, res) => {
         `).run(date);
 
         db.prepare(`
-            INSERT INTO daily_tasks (title, task_date, default_task_id, position)
+            INSERT INTO daily_tasks (
+              title,
+              task_date,
+              default_task_id,
+              position,
+              reading_chapter,
+              category_id
+            )
             SELECT
-                title,
-                ?,
-                id,
-                ROW_NUMBER() OVER (ORDER BY position ASC, id ASC) - 1
+              title,
+              ?,
+              id,
+              ROW_NUMBER() OVER (ORDER BY position ASC, id ASC) - 1,
+              reading_chapter,
+              category_id
             FROM default_tasks
             WHERE active = 1
+              AND deleted = 0
             `).run(date);
       });
 
@@ -57,28 +69,37 @@ router.get('/', (req, res) => {
     // Add any missing recurring tasks to today and future checklists
     // Existing tasks and completion statuses are preserved.
     if (date > today) {
-      const syncRecurringTasks = db.prepare(`
-        INSERT INTO daily_tasks (title, task_date, default_task_id, position)
+      const syncRecurringTasks = db.prepare(`  
+        INSERT INTO daily_tasks (
+          title,
+          task_date,
+          default_task_id,
+          position,
+          reading_chapter,
+          category_id
+        )
         SELECT
-            default_tasks.title,
-            ?,
-            default_tasks.id,
-            (
-            SELECT COALESCE(MAX(position), -1)
-            FROM daily_tasks
-            WHERE task_date = ?
-            ) + ROW_NUMBER() OVER (
-            ORDER BY default_tasks.position ASC, default_tasks.id ASC
-            )
-            - 1
+          default_tasks.title,
+          ?,
+          default_tasks.id,
+        (
+          SELECT COALESCE(MAX(position), -1)
+          FROM daily_tasks
+          WHERE task_date = ?
+        ) + ROW_NUMBER() OVER (
+          ORDER BY default_tasks.position ASC, default_tasks.id ASC
+        ) - 1,
+          default_tasks.reading_chapter,
+          default_tasks.category_id
         FROM default_tasks
         WHERE default_tasks.active = 1
-            AND NOT EXISTS (
+          AND default_tasks.deleted = 0
+          AND NOT EXISTS (
             SELECT 1
             FROM daily_tasks
             WHERE daily_tasks.task_date = ?
-                AND daily_tasks.default_task_id = default_tasks.id
-            )
+              AND daily_tasks.default_task_id = default_tasks.id
+          )
         `);
 
         syncRecurringTasks.run(date, date, date);
@@ -98,6 +119,90 @@ router.get('/', (req, res) => {
     res.status(500).json({ error: error.message });
   }
 });
+
+
+// POST a new task to a specific day's checklist
+router.post('/', (req, res) => {
+  try {
+    const { title, date, category_id } = req.body;
+
+    if (
+      typeof title !== 'string' ||
+      !title.trim() ||
+      typeof date !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(date)
+    ) {
+      return res.status(400).json({
+        error: 'A valid task title and date are required'
+      });
+    }
+
+    if (category_id !== undefined && category_id !== null) {
+      if (!Number.isInteger(category_id)) {
+        return res.status(400).json({
+          error: 'A valid category is required'
+        });
+      }
+
+      const category = db.prepare(`
+        SELECT id
+        FROM task_categories
+        WHERE id = ?
+      `).get(category_id);
+
+      if (!category) {
+        return res.status(400).json({
+          error: 'Category not found'
+        });
+      }
+    }
+
+    const addTask = db.transaction(() => {
+      // Ensure the day's checklist exists.
+      db.prepare(`
+        INSERT OR IGNORE INTO daily_checklists (task_date)
+        VALUES (?)
+      `).run(date);
+
+      // Place the new task at the end of the checklist.
+      const nextPosition = db.prepare(`
+        SELECT COALESCE(MAX(position), -1) + 1 AS position
+        FROM daily_tasks
+        WHERE task_date = ?
+      `).get(date).position;
+
+      const result = db.prepare(`
+        INSERT INTO daily_tasks (
+          title,
+          task_date,
+          completed,
+          position,
+          category_id
+        )
+        VALUES (?, ?, 0, ?, ?)
+      `).run(
+        title.trim(),
+        date,
+        nextPosition,
+        category_id ?? null
+      );
+
+      return db.prepare(`
+        SELECT *
+        FROM daily_tasks
+        WHERE id = ?
+      `).get(result.lastInsertRowid);
+    });
+
+    const task = addTask();
+
+    res.status(201).json(task);
+
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 
 // GET task summaries for a calendar date range
 router.get('/calendar', (req, res) => {
@@ -128,6 +233,7 @@ router.get('/calendar', (req, res) => {
   }
 });
 
+
 // PUT reordered daily tasks
 router.put('/reorder', (req, res) => {
   try {
@@ -144,7 +250,6 @@ router.put('/reorder', (req, res) => {
       });
     }
 
-    // Verify that the submitted IDs match all tasks for this date
     const existingTasks = db.prepare(`
       SELECT id
       FROM daily_tasks
@@ -162,14 +267,21 @@ router.put('/reorder', (req, res) => {
       });
     }
 
-    // Save the new positions
-    const updatePosition = db.prepare(`
-      UPDATE daily_tasks
-      SET position = ?
-      WHERE id = ? AND task_date = ?
-    `);
-
     const reorderTasks = db.transaction(() => {
+      // First move positions out of the normal range.
+      db.prepare(`
+        UPDATE daily_tasks
+        SET position = position + ?
+        WHERE task_date = ?
+      `).run(existingIds.length + taskIds.length + 1, date);
+
+      // Then assign the new sequential positions.
+      const updatePosition = db.prepare(`
+        UPDATE daily_tasks
+        SET position = ?
+        WHERE id = ? AND task_date = ?
+      `);
+
       taskIds.forEach((id, index) => {
         updatePosition.run(index, id, date);
       });
@@ -187,50 +299,133 @@ router.put('/reorder', (req, res) => {
     res.json(updatedTasks);
 
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('Error reordering daily tasks:', error);
+
+    res.status(500).json({
+      error: error.message
+    });
   }
 });
 
 
-// POST a new daily task
-router.post('/', (req, res) => {
+// POST an additional reading chapter for a specific book
+router.post('/next-chapter', (req, res) => {
   try {
-    const { title, date, defaultTaskId } = req.body;
+    const today = getToday();
+    const { bookId } = req.body;
 
-    if (!title || !title.trim() || !date) {
+    if (!Number.isInteger(bookId)) {
       return res.status(400).json({
-        error: 'Task title and date are required'
+        error: 'A valid book ID is required'
       });
     }
 
-    // Get the next available position for this date
-    const nextPosition = db.prepare(`
-      SELECT COALESCE(MAX(position), -1) + 1 AS nextPosition
-      FROM daily_tasks
-      WHERE task_date = ?
-    `).get(date).nextPosition;
+    const addNextChapter = db.transaction(() => {
+      // Reconcile progress for all books first.
+      syncReadingProgress();
 
-    const result = db.prepare(`
-      INSERT INTO daily_tasks (
+      // Retrieve the requested active book.
+      const book = db.prepare(`
+        SELECT *
+        FROM reading_books
+        WHERE id = ?
+          AND status = 'reading'
+      `).get(bookId);
+
+      if (!book) {
+        return {
+          error: 'This book is not currently active.',
+          status: 404
+        };
+      }
+
+      // The immediately preceding chapter must have been completed today.
+      const previousChapter = db.prepare(`
+        SELECT id
+        FROM daily_tasks
+        WHERE default_task_id = ?
+          AND task_date = ?
+          AND reading_chapter = ?
+          AND completed = 1
+          AND reading_advanced = 1
+      `).get(
+        book.default_task_id,
+        today,
+        book.current_chapter - 1
+      );
+
+      if (!previousChapter) {
+        return {
+          error: "Complete today's scheduled chapter before adding another.",
+          status: 409
+        };
+      }
+
+      // Do not create the same chapter twice on one day.
+      const existingChapter = db.prepare(`
+        SELECT id
+        FROM daily_tasks
+        WHERE default_task_id = ?
+          AND task_date = ?
+          AND reading_chapter = ?
+      `).get(
+        book.default_task_id,
+        today,
+        book.current_chapter
+      );
+
+      if (existingChapter) {
+        return {
+          error: 'This chapter is already on today’s checklist.',
+          status: 409
+        };
+      }
+
+      const nextPosition = db.prepare(`
+        SELECT COALESCE(MAX(position), -1) + 1 AS position
+        FROM daily_tasks
+        WHERE task_date = ?
+      `).get(today).position;
+
+      const title =
+        `Read ${book.book_title} — Chapter ${book.current_chapter}`;
+
+      const result = db.prepare(`
+        INSERT INTO daily_tasks (
+          title,
+          task_date,
+          completed,
+          default_task_id,
+          position,
+          reading_chapter
+        )
+        VALUES (?, ?, 0, ?, ?, ?)
+      `).run(
         title,
-        task_date,
-        default_task_id,
-        position
-      )
-      VALUES (?, ?, ?, ?)
-    `).run(
-      title.trim(),
-      date,
-      defaultTaskId || null,
-      nextPosition
-    );
+        today,
+        book.default_task_id,
+        nextPosition,
+        book.current_chapter
+      );
 
-    const newTask = db.prepare(`
-      SELECT * FROM daily_tasks
-      WHERE id = ?
-    `).get(result.lastInsertRowid);
+      return {
+        task: db.prepare(`
+          SELECT *
+          FROM daily_tasks
+          WHERE id = ?
+        `).get(result.lastInsertRowid)
+      };
+    });
 
-    res.status(201).json(newTask);
+    const result = addNextChapter();
+
+    if (result.error) {
+      return res.status(result.status).json({
+        error: result.error
+      });
+    }
+
+    res.status(201).json(result.task);
 
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -238,13 +433,13 @@ router.post('/', (req, res) => {
 });
 
 
-
-// PATCH task completion status or title
+// PATCH task completion status, title, or category
 router.patch('/:id', (req, res) => {
   try {
-    const { completed, title } = req.body;
+    const { completed, title, category_id } = req.body;
     const taskId = req.params.id;
 
+    // Update completion status
     if (completed !== undefined) {
       if (
         completed !== 0 && completed !== 1 &&
@@ -274,80 +469,7 @@ router.patch('/:id', (req, res) => {
           WHERE id = ?
         `).run(nextCompleted, taskId);
 
-        // Advance reading progress only once per daily task
-        if (
-          nextCompleted === 1 &&
-          task.completed === 0 &&
-          task.reading_advanced === 0 &&
-          task.default_task_id !== null
-        ) {
-          const tracker = db.prepare(`
-            SELECT *
-            FROM reading_tracker
-            WHERE id = 1
-              AND default_task_id = ?
-              AND status = 'reading'
-          `).get(task.default_task_id);
-
-          if (tracker) {
-            let nextTitle;
-            let nextChapter = tracker.current_chapter;
-            let nextStatus = 'reading';
-
-            if (tracker.current_chapter < tracker.total_chapters) {
-              // Advance to the next chapter
-              nextChapter = tracker.current_chapter + 1;
-
-              nextTitle = `Read ${tracker.book_title} — Chapter ${nextChapter}`;
-            } else {
-              // The book is finished
-              nextStatus = 'needs_new_book';
-              nextTitle = 'Find a new book';
-
-              // Save the completed book to permanent reading history
-              db.prepare(`
-                  INSERT INTO finished_books (book_title, total_chapters)
-                  VALUES (?, ?)
-              `).run(tracker.book_title, tracker.total_chapters);
-            }
-
-            // Update the reading tracker
-            db.prepare(`
-              UPDATE reading_tracker
-              SET current_chapter = ?,
-                  status = ?
-              WHERE id = 1
-            `).run(nextChapter, nextStatus);
-
-            // Update the recurring task template
-            db.prepare(`
-              UPDATE default_tasks
-              SET title = ?
-              WHERE id = ?
-            `).run(nextTitle, tracker.default_task_id);
-
-            // Update existing future incomplete tasks.
-            // Completed tasks and historical titles remain unchanged.
-            db.prepare(`
-              UPDATE daily_tasks
-              SET title = ?
-              WHERE default_task_id = ?
-                AND task_date > ?
-                AND completed = 0
-            `).run(
-              nextTitle,
-              tracker.default_task_id,
-              task.task_date
-            );
-
-            // Record that this task already advanced the tracker
-            db.prepare(`
-              UPDATE daily_tasks
-              SET reading_advanced = 1
-              WHERE id = ?
-            `).run(taskId);
-          }
-        }
+        syncReadingProgress();
 
         return db.prepare(`
           SELECT *
@@ -365,8 +487,10 @@ router.patch('/:id', (req, res) => {
       }
 
       return res.json(updatedTask);
+    }
 
-    } else if (title !== undefined) {
+    // Update task title
+    else if (title !== undefined) {
       if (typeof title !== 'string' || !title.trim()) {
         return res.status(400).json({
           error: 'A valid task title is required'
@@ -392,10 +516,54 @@ router.patch('/:id', (req, res) => {
       `).get(taskId);
 
       return res.json(updatedTask);
+    }
 
-    } else {
+    // Update task category
+    else if (category_id !== undefined) {
+      if (category_id !== null && !Number.isInteger(category_id)) {
+        return res.status(400).json({
+          error: 'A valid category is required'
+        });
+      }
+
+      if (category_id !== null) {
+        const category = db.prepare(`
+          SELECT id
+          FROM task_categories
+          WHERE id = ?
+        `).get(category_id);
+
+        if (!category) {
+          return res.status(400).json({
+            error: 'Category not found'
+          });
+        }
+      }
+
+      const result = db.prepare(`
+        UPDATE daily_tasks
+        SET category_id = ?
+        WHERE id = ?
+      `).run(category_id, taskId);
+
+      if (result.changes === 0) {
+        return res.status(404).json({
+          error: 'Task not found'
+        });
+      }
+
+      const updatedTask = db.prepare(`
+        SELECT *
+        FROM daily_tasks
+        WHERE id = ?
+      `).get(taskId);
+
+      return res.json(updatedTask);
+    }
+
+    else {
       return res.status(400).json({
-        error: 'A task title or completion status is required'
+        error: 'A task title, completion status, or category is required'
       });
     }
 
@@ -403,8 +571,6 @@ router.patch('/:id', (req, res) => {
     res.status(500).json({ error: error.message });
   }
 });
-
-
 
 // DELETE a daily task
 router.delete('/:id', (req, res) => {

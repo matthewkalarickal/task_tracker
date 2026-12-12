@@ -8,6 +8,17 @@ const db = new Database(dbPath);
 
 db.pragma('foreign_keys = ON');
 
+// Create user-defined task categories
+db.exec(`
+  CREATE TABLE IF NOT EXISTS task_categories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    icon TEXT NOT NULL DEFAULT 'folder',
+    color TEXT NOT NULL DEFAULT '#8B5CF6',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+`);
+
 // Create the recurring task templates table
 db.exec(`
   CREATE TABLE IF NOT EXISTS default_tasks (
@@ -15,9 +26,37 @@ db.exec(`
     title TEXT NOT NULL,
     active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0, 1)),
     position INTEGER NOT NULL DEFAULT 0,
+    reading_chapter INTEGER,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
 `);
+
+// Add category assignment to recurring tasks
+const defaultTaskCategoryColumn = db
+  .pragma('table_info(default_tasks)')
+  .some((column) => column.name === 'category_id');
+
+if (!defaultTaskCategoryColumn) {
+  db.exec(`
+    ALTER TABLE default_tasks
+    ADD COLUMN category_id INTEGER
+    REFERENCES task_categories(id)
+    ON DELETE SET NULL;
+  `);
+}
+
+// Add soft-delete tracking to existing recurring tasks
+const hasDeletedColumn = db
+  .pragma('table_info(default_tasks)')
+  .some((column) => column.name === 'deleted');
+
+if (!hasDeletedColumn) {
+  db.exec(`
+    ALTER TABLE default_tasks
+    ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0
+    CHECK(deleted IN (0, 1));
+  `);
+}
 
 // Create the daily tasks table
 db.exec(`
@@ -28,12 +67,27 @@ db.exec(`
     completed INTEGER NOT NULL DEFAULT 0 CHECK(completed IN (0, 1)),
     default_task_id INTEGER,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reading_chapter INTEGER,
 
     FOREIGN KEY (default_task_id)
       REFERENCES default_tasks(id)
       ON DELETE SET NULL
   );
 `);
+
+// Add category assignment to daily tasks
+const dailyTaskCategoryColumn = db
+  .pragma('table_info(daily_tasks)')
+  .some((column) => column.name === 'category_id');
+
+if (!dailyTaskCategoryColumn) {
+  db.exec(`
+    ALTER TABLE daily_tasks
+    ADD COLUMN category_id INTEGER
+    REFERENCES task_categories(id)
+    ON DELETE SET NULL;
+  `);
+}
 
 // Add position column to existing databases if it does not exist
 const dailyTaskColumns = db.pragma('table_info(daily_tasks)');
@@ -90,6 +144,31 @@ if (!hasReadingAdvancedColumn) {
   `);
 }
 
+// Add reading chapter tracking to default tasks
+const defaultTaskColumns = db.pragma('table_info(default_tasks)')
+const hasDefaultReadingChapter = defaultTaskColumns.some(
+  (column) => column.name === 'reading_chapter'
+)
+
+if (!hasDefaultReadingChapter) {
+  db.exec(`
+    ALTER TABLE default_tasks
+    ADD COLUMN reading_chapter INTEGER;
+  `)
+}
+
+// Add reading chapter tracking to daily tasks
+const hasDailyReadingChapter = db
+  .pragma('table_info(daily_tasks)')
+  .some((column) => column.name === 'reading_chapter')
+
+if (!hasDailyReadingChapter) {
+  db.exec(`
+    ALTER TABLE daily_tasks
+    ADD COLUMN reading_chapter INTEGER;
+  `)
+}
+
 // Create the daily checklist tracking table
 db.exec(`
   CREATE TABLE IF NOT EXISTS daily_checklists (
@@ -120,10 +199,173 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS finished_books (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     book_title TEXT NOT NULL,
-    total_chapters INTEGER NOT NULL,
-    completed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    total_chapters INTEGER,
+    completed_at TEXT,
+    reading_book_id INTEGER
   );
 `);
+
+// Add reading_book_id to existing databases
+const finishedBookColumns = db.pragma('table_info(finished_books)');
+const hasReadingBookId = finishedBookColumns.some(
+  column => column.name === 'reading_book_id'
+);
+
+if (!hasReadingBookId) {
+  db.exec(`
+    ALTER TABLE finished_books
+    ADD COLUMN reading_book_id INTEGER;
+  `);
+}
+
+// Allow chapter counts and completion dates to be optional
+// for manually added finished books.
+const finishedBookTableInfo = db.pragma('table_info(finished_books)');
+
+const completedAtColumn = finishedBookTableInfo.find(
+  column => column.name === 'completed_at'
+);
+
+const totalChaptersColumn = finishedBookTableInfo.find(
+  column => column.name === 'total_chapters'
+);
+
+if (
+  completedAtColumn?.notnull === 1 ||
+  totalChaptersColumn?.notnull === 1
+) {
+  db.exec(`
+    BEGIN TRANSACTION;
+
+    CREATE TABLE finished_books_new (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      book_title TEXT NOT NULL,
+      total_chapters INTEGER,
+      completed_at TEXT,
+      reading_book_id INTEGER
+    );
+
+    INSERT INTO finished_books_new (
+      id,
+      book_title,
+      total_chapters,
+      completed_at,
+      reading_book_id
+    )
+    SELECT
+      id,
+      book_title,
+      total_chapters,
+      completed_at,
+      reading_book_id
+    FROM finished_books;
+
+    DROP TABLE finished_books;
+
+    ALTER TABLE finished_books_new RENAME TO finished_books;
+
+    COMMIT;
+  `);
+}
+
+// Create the multi-book reading tracker table
+db.exec(`
+  CREATE TABLE IF NOT EXISTS reading_books (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    book_title TEXT NOT NULL,
+    total_chapters INTEGER NOT NULL CHECK(total_chapters > 0),
+    current_chapter INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'reading'
+      CHECK(status IN ('reading', 'completed', 'paused')),
+    default_task_id INTEGER UNIQUE,
+
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (default_task_id)
+      REFERENCES default_tasks(id)
+      ON DELETE SET NULL
+  );
+`);
+
+// Add starting chapter to support books already in progress.
+const readingBookColumns = db.pragma('table_info(reading_books)');
+const hasStartingChapter = readingBookColumns.some(
+  (column) => column.name === 'starting_chapter'
+);
+
+if (!hasStartingChapter) {
+  db.exec(`
+    ALTER TABLE reading_books
+    ADD COLUMN starting_chapter INTEGER NOT NULL DEFAULT 1;
+  `);
+}
+
+// Migrate the existing single-book tracker into the new table.
+// Existing book progress and its recurring task ID are preserved.
+const migrateReadingBook = db.transaction(() => {
+  const oldTracker = db.prepare(`
+    SELECT *
+    FROM reading_tracker
+    WHERE id = 1
+      AND book_title IS NOT NULL
+      AND total_chapters IS NOT NULL
+  `).get();
+
+  if (!oldTracker) return;
+
+  const existingBook = db.prepare(`
+    SELECT id
+    FROM reading_books
+    WHERE default_task_id = ?
+  `).get(oldTracker.default_task_id);
+
+  if (existingBook) return;
+
+  const isCompleted =
+    oldTracker.status === 'needs_new_book' ||
+    oldTracker.current_chapter > oldTracker.total_chapters;
+
+    const result = db.prepare(`
+    INSERT INTO reading_books (
+      book_title,
+      total_chapters,
+      current_chapter,
+      status,
+      default_task_id
+    )
+    VALUES (?, ?, ?, ?, ?)
+  `).run(
+    oldTracker.book_title,
+    oldTracker.total_chapters,
+    Math.min(oldTracker.current_chapter, oldTracker.total_chapters),
+    isCompleted ? 'completed' : 'reading',
+    oldTracker.default_task_id
+  );
+
+  // Associate any existing legacy finished-book record with
+  // the newly migrated book instead of creating a duplicate.
+  if (isCompleted) {
+    db.prepare(`
+      UPDATE finished_books
+      SET reading_book_id = ?
+      WHERE id = (
+        SELECT id
+        FROM finished_books
+        WHERE reading_book_id IS NULL
+          AND book_title = ?
+          AND total_chapters = ?
+        ORDER BY completed_at DESC, id DESC
+        LIMIT 1
+      )
+    `).run(
+      result.lastInsertRowid,
+      oldTracker.book_title,
+      oldTracker.total_chapters
+    );
+  }
+});
+
+migrateReadingBook();
 
 console.log('Connected to SQLite database!');
 console.log('Default tasks table initialized.');

@@ -3,25 +3,29 @@ const express = require('express');
 const router = express.Router();
 
 const db = require('../database/db');
+const { syncReadingProgress, getToday } = require('./reading-progress');
 
-// Get today's date in local time (YYYY-MM-DD)
-function getToday() {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-
-  return `${year}-${month}-${day}`;
-}
-
-// GET current reading tracker and finished books
+// GET all books and finished-book history
 router.get('/', (req, res) => {
   try {
-    const tracker = db.prepare(`
+    const syncProgress = db.transaction(() => {
+      syncReadingProgress();
+    });
+
+    syncProgress();
+
+    const books = db.prepare(`
       SELECT *
-      FROM reading_tracker
-      WHERE id = 1
-    `).get();
+      FROM reading_books
+      ORDER BY
+        CASE status
+          WHEN 'reading' THEN 0
+          WHEN 'paused' THEN 1
+          ELSE 2
+        END,
+        created_at ASC,
+        id ASC
+    `).all();
 
     const finishedBooks = db.prepare(`
       SELECT *
@@ -30,13 +34,7 @@ router.get('/', (req, res) => {
     `).all();
 
     res.json({
-      ...(tracker || {
-        book_title: null,
-        total_chapters: null,
-        current_chapter: 1,
-        status: 'needs_new_book',
-        default_task_id: null
-      }),
+      books,
       finished_books: finishedBooks
     });
   } catch (error) {
@@ -49,25 +47,36 @@ router.post('/history', (req, res) => {
   try {
     const { bookTitle, totalChapters, completedDate } = req.body;
 
-    // Validate the date as a real YYYY-MM-DD calendar date
     const validDate =
-      typeof completedDate === 'string' &&
-      /^\d{4}-\d{2}-\d{2}$/.test(completedDate) &&
-      (() => {
-        const date = new Date(`${completedDate}T00:00:00.000Z`);
-        return !Number.isNaN(date.getTime()) &&
-          date.toISOString().slice(0, 10) === completedDate;
-      })();
+      completedDate === null ||
+      completedDate === undefined ||
+      completedDate === '' ||
+      (
+        typeof completedDate === 'string' &&
+        /^\d{4}-\d{2}-\d{2}$/.test(completedDate) &&
+        (() => {
+          const date = new Date(`${completedDate}T00:00:00.000Z`);
+          return !Number.isNaN(date.getTime()) &&
+            date.toISOString().slice(0, 10) === completedDate;
+        })()
+    );
+
+    const chaptersProvided =
+      totalChapters !== null &&
+      totalChapters !== undefined &&
+      totalChapters !== '';
+
+    const chapters = chaptersProvided ? Number(totalChapters) : null;
 
     if (
       typeof bookTitle !== 'string' ||
       !bookTitle.trim() ||
-      !Number.isInteger(totalChapters) ||
-      totalChapters < 1 ||
+      (chaptersProvided &&
+        (!Number.isInteger(chapters) || chapters < 1)) ||
       !validDate
     ) {
       return res.status(400).json({
-        error: 'A book title, positive whole number of chapters, and valid completed date are required'
+        error: 'A book title, optional positive whole number of chapters, and valid completed date are required'
       });
     }
 
@@ -80,8 +89,8 @@ router.post('/history', (req, res) => {
       VALUES (?, ?, ?)
     `).run(
       bookTitle.trim(),
-      totalChapters,
-      `${completedDate} 12:00:00`
+      chapters,
+      completedDate ? `${completedDate} 12:00:00` : null
     );
 
     const finishedBook = db.prepare(`
@@ -100,157 +109,295 @@ router.post('/history', (req, res) => {
 router.post('/', (req, res) => {
   try {
     const { bookTitle, totalChapters } = req.body;
+    const requestedChapter = req.body.currentChapter ?? 1;
 
     if (
       typeof bookTitle !== 'string' ||
       !bookTitle.trim() ||
       !Number.isInteger(totalChapters) ||
-      totalChapters < 1
+      totalChapters < 1 ||
+      !Number.isInteger(requestedChapter) ||
+      requestedChapter < 1 ||
+      requestedChapter > totalChapters
     ) {
       return res.status(400).json({
-        error: 'A book title and positive whole number of chapters are required'
-      });
-    }
-
-    // Do not overwrite a book that is currently being read
-    const existingTracker = db.prepare(`
-      SELECT status
-      FROM reading_tracker
-      WHERE id = 1
-    `).get();
-
-    if (existingTracker?.status === 'reading') {
-      return res.status(409).json({
-        error: 'Finish your current book before adding another one'
+        error: 'A book title, valid chapter count, and valid current chapter are required'
       });
     }
 
     const cleanBookTitle = bookTitle.trim();
-    const title = `Read ${cleanBookTitle} — Chapter 1`;
+    const title = `Read ${cleanBookTitle} — Chapter ${requestedChapter}`;
     const today = getToday();
 
     const saveBook = db.transaction(() => {
-      // Reuse the existing reading task if one exists
-      const existingTracker = db.prepare(`
-        SELECT default_task_id
-        FROM reading_tracker
-        WHERE id = 1
-      `).get();
+      const nextDefaultPosition = db.prepare(`
+        SELECT COALESCE(MAX(position), -1) + 1 AS position
+        FROM default_tasks
+      `).get().position;
 
-      let defaultTaskId = existingTracker?.default_task_id;
+      const defaultTaskResult = db.prepare(`
+        INSERT INTO default_tasks (
+          title,
+          active,
+          position,
+          reading_chapter
+        )
+        VALUES (?, 1, ?, ?)
+      `).run(title, nextDefaultPosition, requestedChapter);
 
-      if (defaultTaskId) {
-        db.prepare(`
-          UPDATE default_tasks
-          SET title = ?, active = 1
-          WHERE id = ?
-        `).run(title, defaultTaskId);
+      const defaultTaskId = defaultTaskResult.lastInsertRowid;
 
-        const taskExists = db.prepare(`
-          SELECT id
-          FROM default_tasks
-          WHERE id = ? AND active = 1
-        `).get(defaultTaskId);
-
-        if (!taskExists) {
-          defaultTaskId = null;
-        }
-      }
-
-      if (!defaultTaskId) {
-        const result = db.prepare(`
-          INSERT INTO default_tasks (title)
-          VALUES (?)
-        `).run(title);
-
-        defaultTaskId = result.lastInsertRowid;
-      }
-
-      // Reset the reading tracker to Chapter 1
-      db.prepare(`
-        INSERT INTO reading_tracker (
-          id,
+      const bookResult = db.prepare(`
+        INSERT INTO reading_books (
           book_title,
           total_chapters,
           current_chapter,
+          starting_chapter,
           status,
           default_task_id
         )
-        VALUES (1, ?, ?, 1, 'reading', ?)
-        ON CONFLICT(id) DO UPDATE SET
-          book_title = excluded.book_title,
-          total_chapters = excluded.total_chapters,
-          current_chapter = 1,
-          status = 'reading',
-          default_task_id = excluded.default_task_id
-      `).run(cleanBookTitle, totalChapters, defaultTaskId);
+        VALUES (?, ?, ?, ?, 'reading', ?)
+      `).run(
+        cleanBookTitle,
+        totalChapters,
+        requestedChapter,
+        requestedChapter,
+        defaultTaskId
+      );
 
-      // Update today's existing incomplete reading task, if present
-      const todayTasks = db.prepare(`
-        SELECT id
-        FROM daily_tasks
-        WHERE default_task_id = ?
-          AND task_date = ?
-          AND completed = 0
-      `).all(defaultTaskId, today);
-
-      if (todayTasks.length > 0) {
-        db.prepare(`
-          UPDATE daily_tasks
-          SET title = ?, reading_advanced = 0
-          WHERE default_task_id = ?
-            AND task_date = ?
-            AND completed = 0
-        `).run(title, defaultTaskId, today);
-      } else {
-        // Otherwise, create a new task for today.
-        // This preserves any previously completed reading task.
-        const nextPosition = db.prepare(`
-          SELECT COALESCE(MAX(position), -1) + 1 AS position
-          FROM daily_tasks
-          WHERE task_date = ?
-        `).get(today).position;
-
-        db.prepare(`
-          INSERT INTO daily_tasks (
-            title,
-            task_date,
-            completed,
-            default_task_id,
-            position
-          )
-          VALUES (?, ?, 0, ?, ?)
-        `).run(title, today, defaultTaskId, nextPosition);
-      }
-
-      // Update existing future incomplete reading tasks
       db.prepare(`
-        UPDATE daily_tasks
-        SET title = ?, reading_advanced = 0
-        WHERE default_task_id = ?
-          AND task_date > ?
-          AND completed = 0
-      `).run(title, defaultTaskId, today);
+        INSERT OR IGNORE INTO daily_checklists (task_date)
+        VALUES (?)
+      `).run(today);
+
+      const nextPosition = db.prepare(`
+        SELECT COALESCE(MAX(position), -1) + 1 AS position
+        FROM daily_tasks
+        WHERE task_date = ?
+      `).get(today).position;
+
+      db.prepare(`
+        INSERT INTO daily_tasks (
+          title,
+          task_date,
+          completed,
+          default_task_id,
+          position,
+          reading_chapter
+        )
+        VALUES (?, ?, 0, ?, ?, ?)
+      `).run(
+        title,
+        today,
+        defaultTaskId,
+        nextPosition,
+        requestedChapter
+      );
 
       return db.prepare(`
         SELECT *
-        FROM reading_tracker
-        WHERE id = 1
-      `).get();
+        FROM reading_books
+        WHERE id = ?
+      `).get(bookResult.lastInsertRowid);
     });
 
-    const tracker = saveBook();
+    const book = saveBook();
 
-    const finishedBooks = db.prepare(`
-      SELECT *
-      FROM finished_books
-      ORDER BY completed_at DESC, id DESC
-    `).all();
+    res.status(201).json(book);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
 
-    res.status(201).json({
-      ...tracker,
-      finished_books: finishedBooks
+// DELETE an active or paused book and its associated tasks
+router.delete('/:id', (req, res) => {
+  try {
+    const bookId = Number(req.params.id);
+
+    if (!Number.isInteger(bookId)) {
+      return res.status(400).json({ error: 'Invalid book ID' });
+    }
+
+    const deleteBook = db.transaction(() => {
+      const book = db.prepare(`
+        SELECT *
+        FROM reading_books
+        WHERE id = ?
+      `).get(bookId);
+
+      if (!book) return false;
+
+      if (book.default_task_id) {
+        db.prepare(`
+          DELETE FROM daily_tasks
+          WHERE default_task_id = ?
+        `).run(book.default_task_id);
+
+        db.prepare(`
+          DELETE FROM default_tasks
+          WHERE id = ?
+        `).run(book.default_task_id);
+      }
+
+      db.prepare(`
+        DELETE FROM finished_books
+        WHERE reading_book_id = ?
+      `).run(bookId);
+
+      db.prepare(`
+        DELETE FROM reading_books
+        WHERE id = ?
+      `).run(bookId);
+
+      return true;
     });
+
+    if (!deleteBook()) {
+      return res.status(404).json({ error: 'Book not found' });
+    }
+
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// DELETE a finished-book history entry
+router.delete('/history/:id', (req, res) => {
+  try {
+    const historyId = Number(req.params.id);
+
+    if (!Number.isInteger(historyId)) {
+      return res.status(400).json({ error: 'Invalid history ID' });
+    }
+
+    const deleteHistory = db.transaction(() => {
+      const finishedBook = db.prepare(`
+        SELECT *
+        FROM finished_books
+        WHERE id = ?
+      `).get(historyId);
+
+      if (!finishedBook) return false;
+
+      // If this entry belongs to a tracked book, remove that book
+      // and its associated recurring and daily tasks as well.
+      if (finishedBook.reading_book_id) {
+        const book = db.prepare(`
+          SELECT *
+          FROM reading_books
+          WHERE id = ?
+        `).get(finishedBook.reading_book_id);
+
+        if (book?.default_task_id) {
+          db.prepare(`
+            DELETE FROM daily_tasks
+            WHERE default_task_id = ?
+          `).run(book.default_task_id);
+
+          db.prepare(`
+            DELETE FROM default_tasks
+            WHERE id = ?
+          `).run(book.default_task_id);
+        }
+
+        db.prepare(`
+          DELETE FROM reading_books
+          WHERE id = ?
+        `).run(finishedBook.reading_book_id);
+      }
+
+      db.prepare(`
+        DELETE FROM finished_books
+        WHERE id = ?
+      `).run(historyId);
+
+      return true;
+    });
+
+    if (!deleteHistory()) {
+      return res.status(404).json({ error: 'Finished book not found' });
+    }
+
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// PATCH a book's status
+router.patch('/:id', (req, res) => {
+  try {
+    const bookId = Number(req.params.id);
+    const { status } = req.body;
+
+    if (
+      !Number.isInteger(bookId) ||
+      !['reading', 'paused'].includes(status)
+    ) {
+      return res.status(400).json({
+        error: 'A valid book ID and status are required'
+      });
+    }
+
+    const updateBook = db.transaction(() => {
+      const book = db.prepare(`
+        SELECT *
+        FROM reading_books
+        WHERE id = ?
+      `).get(bookId);
+
+      if (!book) return null;
+
+      db.prepare(`
+        UPDATE reading_books
+        SET status = ?
+        WHERE id = ?
+      `).run(status, bookId);
+
+      // Activate or deactivate this book's recurring task.
+      db.prepare(`
+        UPDATE default_tasks
+        SET active = ?
+        WHERE id = ?
+      `).run(
+        status === 'reading' ? 1 : 0,
+        book.default_task_id
+      );
+
+      // Remove future incomplete tasks when pausing.
+      // Completed tasks and today's task are preserved.
+      if (status === 'paused') {
+        db.prepare(`
+          DELETE FROM daily_tasks
+          WHERE default_task_id = ?
+            AND task_date > ?
+            AND completed = 0
+        `).run(book.default_task_id, getToday());
+      }
+
+      // Restore missing future tasks when resuming.
+      if (status === 'reading') {
+        syncReadingProgress();
+      }
+
+      return db.prepare(`
+        SELECT *
+        FROM reading_books
+        WHERE id = ?
+      `).get(bookId);
+    });
+
+    const updatedBook = updateBook();
+
+    if (!updatedBook) {
+      return res.status(404).json({
+        error: 'Book not found'
+      });
+    }
+
+    res.json(updatedBook);
+
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

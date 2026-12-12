@@ -12,16 +12,16 @@ require('./database/db');
 
 // Register routes
 const defaultTasksRouter = require('./routes/defaultTasks');
-
 app.use('/api/default-tasks', defaultTasksRouter);
 
 const readingTrackerRouter = require('./routes/readingTracker');
-
 app.use('/api/reading-tracker', readingTrackerRouter);
 
 const dailyTasksRouter = require('./routes/dailyTasks');
-
 app.use('/api/daily-tasks', dailyTasksRouter);
+
+const categoriesRouter = require('./routes/categories');
+app.use('/api/categories', categoriesRouter);
 
 // Health check
 app.get('/api/health', (req, res) => {
