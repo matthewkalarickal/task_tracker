@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <text
+    x="50"
+    y="76"
+    text-anchor="middle"
+    font-family="Georgia, serif"
+    font-size="88"
+    fill="#FFFFFF"
+  >Ω</text>
+
+  <text
+    x="50"
+    y="57"
+    text-anchor="middle"
+    font-family="Georgia, serif"
+    font-size="38"
+    font-weight="bold"
+    fill="#FFFFFF"
+  >π</text>
+</svg>

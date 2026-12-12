@@ -238,10 +238,12 @@ router.post('/', (req, res) => {
 });
 
 
+
 // PATCH task completion status or title
 router.patch('/:id', (req, res) => {
   try {
     const { completed, title } = req.body;
+    const taskId = req.params.id;
 
     if (completed !== undefined) {
       if (
@@ -253,11 +255,116 @@ router.patch('/:id', (req, res) => {
         });
       }
 
-      db.prepare(`
-        UPDATE daily_tasks
-        SET completed = ?
-        WHERE id = ?
-      `).run(Number(completed), req.params.id);
+      const nextCompleted = Number(completed);
+
+      const updateTask = db.transaction(() => {
+        const task = db.prepare(`
+          SELECT *
+          FROM daily_tasks
+          WHERE id = ?
+        `).get(taskId);
+
+        if (!task) {
+          return null;
+        }
+
+        db.prepare(`
+          UPDATE daily_tasks
+          SET completed = ?
+          WHERE id = ?
+        `).run(nextCompleted, taskId);
+
+        // Advance reading progress only once per daily task
+        if (
+          nextCompleted === 1 &&
+          task.completed === 0 &&
+          task.reading_advanced === 0 &&
+          task.default_task_id !== null
+        ) {
+          const tracker = db.prepare(`
+            SELECT *
+            FROM reading_tracker
+            WHERE id = 1
+              AND default_task_id = ?
+              AND status = 'reading'
+          `).get(task.default_task_id);
+
+          if (tracker) {
+            let nextTitle;
+            let nextChapter = tracker.current_chapter;
+            let nextStatus = 'reading';
+
+            if (tracker.current_chapter < tracker.total_chapters) {
+              // Advance to the next chapter
+              nextChapter = tracker.current_chapter + 1;
+
+              nextTitle = `Read ${tracker.book_title} — Chapter ${nextChapter}`;
+            } else {
+              // The book is finished
+              nextStatus = 'needs_new_book';
+              nextTitle = 'Find a new book';
+
+              // Save the completed book to permanent reading history
+              db.prepare(`
+                  INSERT INTO finished_books (book_title, total_chapters)
+                  VALUES (?, ?)
+              `).run(tracker.book_title, tracker.total_chapters);
+            }
+
+            // Update the reading tracker
+            db.prepare(`
+              UPDATE reading_tracker
+              SET current_chapter = ?,
+                  status = ?
+              WHERE id = 1
+            `).run(nextChapter, nextStatus);
+
+            // Update the recurring task template
+            db.prepare(`
+              UPDATE default_tasks
+              SET title = ?
+              WHERE id = ?
+            `).run(nextTitle, tracker.default_task_id);
+
+            // Update existing future incomplete tasks.
+            // Completed tasks and historical titles remain unchanged.
+            db.prepare(`
+              UPDATE daily_tasks
+              SET title = ?
+              WHERE default_task_id = ?
+                AND task_date > ?
+                AND completed = 0
+            `).run(
+              nextTitle,
+              tracker.default_task_id,
+              task.task_date
+            );
+
+            // Record that this task already advanced the tracker
+            db.prepare(`
+              UPDATE daily_tasks
+              SET reading_advanced = 1
+              WHERE id = ?
+            `).run(taskId);
+          }
+        }
+
+        return db.prepare(`
+          SELECT *
+          FROM daily_tasks
+          WHERE id = ?
+        `).get(taskId);
+      });
+
+      const updatedTask = updateTask();
+
+      if (!updatedTask) {
+        return res.status(404).json({
+          error: 'Task not found'
+        });
+      }
+
+      return res.json(updatedTask);
 
     } else if (title !== undefined) {
       if (typeof title !== 'string' || !title.trim()) {
@@ -266,11 +373,25 @@ router.patch('/:id', (req, res) => {
         });
       }
 
-      db.prepare(`
+      const result = db.prepare(`
         UPDATE daily_tasks
         SET title = ?
         WHERE id = ?
-      `).run(title.trim(), req.params.id);
+      `).run(title.trim(), taskId);
+
+      if (result.changes === 0) {
+        return res.status(404).json({
+          error: 'Task not found'
+        });
+      }
+
+      const updatedTask = db.prepare(`
+        SELECT *
+        FROM daily_tasks
+        WHERE id = ?
+      `).get(taskId);
+
+      return res.json(updatedTask);
 
     } else {
       return res.status(400).json({
@@ -278,23 +399,11 @@ router.patch('/:id', (req, res) => {
       });
     }
 
-    const updatedTask = db.prepare(`
-      SELECT * FROM daily_tasks
-      WHERE id = ?
-    `).get(req.params.id);
-
-    if (!updatedTask) {
-      return res.status(404).json({
-        error: 'Task not found'
-      });
-    }
-
-    res.json(updatedTask);
-
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
+
 
 
 // DELETE a daily task

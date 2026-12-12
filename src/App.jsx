@@ -72,6 +72,18 @@ function App() {
   const [historyData, setHistoryData] = useState([])
   const [historyLoading, setHistoryLoading] = useState(false)
 
+  // Reading tracker state
+  const [readingTracker, setReadingTracker] = useState(null)
+  const [readingLoading, setReadingLoading] = useState(true)
+  const [readingBookTitle, setReadingBookTitle] = useState('')
+  const [readingTotalChapters, setReadingTotalChapters] = useState('')
+  const [readingSaving, setReadingSaving] = useState(false)
+  const [pastBookTitle, setPastBookTitle] = useState('')
+  const [pastBookChapters, setPastBookChapters] = useState('')
+  const [pastBookDate, setPastBookDate] = useState(getToday())
+  const [pastBookSaving, setPastBookSaving] = useState(false)
+  
+
   const [selectedDayTasks, setSelectedDayTasks] = useState([])
   const [selectedDayLoading, setSelectedDayLoading] = useState(false)
   const [newCalendarTask, setNewCalendarTask] = useState('')
@@ -80,6 +92,7 @@ function App() {
     { id: 'dashboard', label: 'Dashboard', icon: '⌂' },
     { id: 'calendar', label: 'Calendar', icon: '▦' },
     { id: 'tasks', label: 'Tasks', icon: '☷' },
+    { id: 'reading', label: 'Reading', icon: '▤' },
     { id: 'history', label: 'History', icon: '◷' },
     { id: 'settings', label: 'Settings', icon: '⚙' },
   ]
@@ -89,6 +102,7 @@ function App() {
     calendar: 'Calendar',
     tasks: 'Tasks',
     history: 'History',
+    reading: 'Reading Tracker',
     settings: 'Settings',
   }
 
@@ -194,6 +208,26 @@ function App() {
     }
   }
 
+  // Fetch current reading tracker
+  async function fetchReadingTracker() {
+    try {
+      setReadingLoading(true)
+
+      const response = await fetch('/api/reading-tracker')
+
+      if (!response.ok) {
+        throw new Error('Failed to retrieve reading tracker')
+      }
+
+      const data = await response.json()
+      setReadingTracker(data)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setReadingLoading(false)
+    }
+  }
+
   // Fetch the actual checklist for the selected calendar date
   async function fetchSelectedDayTasks() {
     try {
@@ -222,6 +256,7 @@ function App() {
 
   useEffect(() => {
     fetchTasks()
+    fetchReadingTracker()
   }, [])
 
   useEffect(() => {
@@ -467,15 +502,127 @@ function App() {
     }
   }
 
-  async function reorderTasks(draggedId, targetId) {
+  async function addReadingBook(event) {
+    event.preventDefault()
+
+    if (!readingBookTitle.trim() || !readingTotalChapters) return
+
+    const chapters = Number(readingTotalChapters)
+
+    if (!Number.isInteger(chapters) || chapters < 1) {
+      setError('Enter a valid positive whole number of chapters')
+      return
+    }
+
+    try {
+      setReadingSaving(true)
+      setError('')
+
+      const response = await fetch('/api/reading-tracker', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          bookTitle: readingBookTitle,
+          totalChapters: chapters
+        })
+      })
+
+      if (!response.ok) {
+        const data = await response.json()
+        throw new Error(data.error || 'Failed to save book')
+      }
+
+      const data = await response.json()
+
+      setReadingTracker(data)
+      setReadingBookTitle('')
+      setReadingTotalChapters('')
+
+      // Refresh the checklist to include the new reading task.
+      await fetchTasks()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setReadingSaving(false)
+    }
+  }
+
+    // Add a previously read book to finished-book history
+    async function addPastBook(event) {
+      event.preventDefault()
+
+      if (!pastBookTitle.trim() || !pastBookChapters) return
+
+      const chapters = Number(pastBookChapters)
+
+      if (!Number.isInteger(chapters) || chapters < 1) {
+        setError('Enter a valid positive whole number of chapters')
+        return
+      }
+
+      try {
+        setPastBookSaving(true)
+        setError('')
+
+        const response = await fetch('/api/reading-tracker/history', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            bookTitle: pastBookTitle,
+            totalChapters: chapters,
+            completedDate: pastBookDate,
+          }),
+        })
+
+        if (!response.ok) {
+          const data = await response.json()
+          throw new Error(data.error || 'Failed to add past book')
+        }
+
+        const book = await response.json()
+
+        setReadingTracker((current) => ({
+          ...current,
+          finished_books: [
+            ...(current?.finished_books || []),
+            book,
+          ].sort((a, b) => {
+            const dateA = a.completed_at.slice(0, 10)
+            const dateB = b.completed_at.slice(0, 10)
+
+            if (dateA !== dateB) {
+              return dateB.localeCompare(dateA)
+            }
+
+            return b.id - a.id
+          }),
+        }))
+
+        setPastBookTitle('')
+        setPastBookChapters('')
+        setPastBookDate(getToday())
+      } catch (err) {
+        setError(err.message)
+      } finally {
+        setPastBookSaving(false)
+      }
+    }
+
+  async function reorderTasks(draggedId, targetId, date, currentTasks) {
     if (!draggedId || !targetId || draggedId === targetId) {
       return
     }
 
-    const reorderedTasks = [...tasks]
+    const reorderedTasks = [...currentTasks]
+
     const draggedIndex = reorderedTasks.findIndex(
       (task) => task.id === draggedId
     )
+
     const targetIndex = reorderedTasks.findIndex(
       (task) => task.id === targetId
     )
@@ -487,19 +634,25 @@ function App() {
     const [draggedTask] = reorderedTasks.splice(draggedIndex, 1)
     reorderedTasks.splice(targetIndex, 0, draggedTask)
 
-    // Update the UI immediately
-    setTasks(reorderedTasks)
+    // Update the appropriate list immediately
+    if (date === today) {
+      setTasks(reorderedTasks)
+    }
+
+    setSelectedDayTasks((currentTasks) =>
+      date === selectedDate ? reorderedTasks : currentTasks
+    )
 
     try {
       const response = await fetch('/api/daily-tasks/reorder', {
         method: 'PUT',
         headers: {
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          date: today,
-          taskIds: reorderedTasks.map((task) => task.id)
-        })
+          date,
+          taskIds: reorderedTasks.map((task) => task.id),
+        }),
       })
 
       if (!response.ok) {
@@ -507,11 +660,28 @@ function App() {
       }
 
       const updatedTasks = await response.json()
-      setTasks(updatedTasks)
+
+      // Synchronize the dashboard if today's order changed
+      if (date === today) {
+        setTasks(updatedTasks)
+      }
+
+      // Synchronize the calendar if its selected date changed
+      if (date === selectedDate) {
+        setSelectedDayTasks(updatedTasks)
+      }
     } catch (error) {
       console.error('Error reordering tasks:', error)
       setError('Could not save task order. Please try again.')
-      fetchTasks()
+
+      // Restore the correct list from the backend
+      if (date === today) {
+        fetchTasks()
+      }
+
+      if (date === selectedDate) {
+        fetchSelectedDayTasks()
+      }
     }
   }
 
@@ -817,10 +987,14 @@ function App() {
 
       <aside className="sidebar">
         <div className="sidebar-brand">
-          <div className="brand-icon">P</div>
-          <div>
-            <h2>Productivity</h2>
-            <p>PERSONAL WORKSPACE</p>
+          <img
+            src="/kaizen-logo.svg"
+            alt="Kaizen logo"
+            className="brand-icon"
+          />
+
+          <div className="brand-text">
+            <h2>kaizen</h2>
           </div>
         </div>
 
@@ -954,7 +1128,7 @@ function App() {
                     event.dataTransfer.getData('text/plain')
                   )
 
-                  reorderTasks(draggedId, task.id)
+                  reorderTasks(draggedId, task.id, today, tasks)
 
                   setDraggedTaskId(null)
                   setDragOverTaskId(null)
@@ -1297,7 +1471,12 @@ function App() {
                       event.dataTransfer.getData('text/plain')
                     )
 
-                    reorderTasks(draggedId, task.id)
+                    reorderTasks(
+                      draggedId,
+                      task.id,
+                      selectedDate,
+                      selectedDayTasks
+                    )
 
                     setDraggedTaskId(null)
                     setDragOverTaskId(null)
@@ -1467,10 +1646,225 @@ function App() {
             </p>
           </section>
 
-        </main>
-      
-      ) : activePage === 'history' ? (
-        <main className="history-page">
+              </main>
+
+              ) : activePage === 'reading' ? (
+                <main className="reading-page">
+                  {readingLoading ? (
+                    <p>Loading reading tracker...</p>
+                  ) : (
+                    <>
+                      <section className="reading-current-card">
+                        <div className="section-header">
+                          <div>
+                            <p className="section-label">CURRENT BOOK</p>
+                            <h2>
+                              {readingTracker?.book_title || 'No active book'}
+                            </h2>
+                          </div>
+
+                          <span className="task-count">
+                            {readingTracker?.status === 'reading'
+                              ? 'Currently reading'
+                              : readingTracker?.book_title
+                                ? 'Book completed'
+                                : 'Ready for a new book'}
+                          </span>
+                        </div>
+
+                        {readingTracker?.status === 'reading' ? (
+                          <>
+                            <div className="reading-progress-details">
+                              <strong>
+                                Next chapter: {readingTracker.current_chapter} of {readingTracker.total_chapters}
+                              </strong>
+                              <span>
+                                {Math.round(
+                                  ((readingTracker.current_chapter - 1) /
+                                    readingTracker.total_chapters) * 100
+                                )}% complete
+                              </span>
+                            </div>
+
+                            <div className="reading-progress-track">
+                              <div
+                                className="reading-progress-fill"
+                                style={{
+                                  width: `${
+                                    ((readingTracker.current_chapter - 1) /
+                                      readingTracker.total_chapters) * 100
+                                  }%`
+                                }}
+                              />
+                            </div>
+
+                            <p className="reading-remaining">
+                              {readingTracker.total_chapters - readingTracker.current_chapter + 1} chapters remaining.
+                            </p>
+
+                            <p className="description">
+                              Complete your reading task to advance to the next chapter.
+                            </p>
+                          </>
+                        ) : readingTracker?.book_title ? (
+                          <>
+                            <div className="reading-progress-details">
+                              <strong>All {readingTracker.total_chapters} chapters completed</strong>
+                              <span>100% complete</span>
+                            </div>
+
+                            <div className="reading-progress-track">
+                              <div
+                                className="reading-progress-fill"
+                                style={{ width: '100%' }}
+                              />
+                            </div>
+
+                            <p className="description">
+                              You've finished {readingTracker.book_title}! Add another book below to continue.
+                            </p>
+                          </>
+                        ) : (
+                          <p className="description">
+                            Add a book below to start tracking your reading progress.
+                          </p>
+                        )}
+                      </section>
+
+                      {readingTracker?.status === 'reading' ? (
+                        <section className="reading-form-card">
+                          <p className="section-label">CURRENTLY READING</p>
+                          <h2>Finish your current book first</h2>
+                          <p className="description">
+                            Once you complete all {readingTracker.total_chapters} chapters
+                            of {readingTracker.book_title}, you'll be able to add your next book.
+                          </p>
+                        </section>
+                      ) : (
+                        <section className="reading-form-card">
+                          <p className="section-label">NEW BOOK</p>
+                          <h2>Start a new book</h2>
+
+                          <form className="task-form" onSubmit={addReadingBook}>
+                            <input
+                              type="text"
+                              value={readingBookTitle}
+                              onChange={(event) => setReadingBookTitle(event.target.value)}
+                              placeholder="Book title"
+                              required
+                            />
+
+                            <input
+                              type="number"
+                              min="1"
+                              step="1"
+                              value={readingTotalChapters}
+                              onChange={(event) => setReadingTotalChapters(event.target.value)}
+                              placeholder="Total chapters"
+                              required
+                            />
+
+                            <button type="submit" disabled={readingSaving}>
+                              {readingSaving ? 'Saving...' : 'Add Book'}
+                            </button>
+                          </form>
+
+                          <p className="description">
+                            Your new book will start at Chapter 1.
+                          </p>
+                        </section>
+                    )}
+                      <section className="reading-history-card">
+                        <div className="section-header">
+                          <div>
+                            <p className="section-label">YOUR LIBRARY</p>
+                            <h2>Finished Books</h2>
+                          </div>
+
+                          <span className="task-count">
+                            {readingTracker?.finished_books?.length || 0} books
+                          </span>
+                        </div>
+
+                        {!readingTracker?.finished_books ||
+                        readingTracker.finished_books.length === 0 ? (
+                          <p className="empty-message">
+                            You haven't finished any books yet. Completed books will appear here.
+                          </p>
+                        ) : (
+                          <div className="reading-history-list">
+                            {readingTracker.finished_books.map((book) => (
+                              <div className="reading-history-item" key={book.id}>
+                                <div>
+                                  <strong>{book.book_title}</strong>
+                                  <p>{book.total_chapters} chapters</p>
+                                </div>
+
+                                <span>
+                                  {new Date(book.completed_at.replace(' ', 'T') + 'Z')
+                                    .toLocaleDateString('en-US', {
+                                      month: 'short',
+                                      day: 'numeric',
+                                      year: 'numeric',
+                                    })}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </section>
+                                            <section className="reading-form-card">
+                        <p className="section-label">READING HISTORY</p>
+                        <h2>Add a previously read book</h2>
+
+                        <form className="task-form" onSubmit={addPastBook}>
+                          <input
+                            type="text"
+                            value={pastBookTitle}
+                            onChange={(event) =>
+                              setPastBookTitle(event.target.value)
+                            }
+                            placeholder="Book title"
+                            required
+                          />
+
+                          <input
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={pastBookChapters}
+                            onChange={(event) =>
+                              setPastBookChapters(event.target.value)
+                            }
+                            placeholder="Total chapters"
+                            required
+                          />
+
+                          <input
+                            type="date"
+                            value={pastBookDate}
+                            onChange={(event) =>
+                              setPastBookDate(event.target.value)
+                            }
+                            required
+                          />
+
+                          <button type="submit" disabled={pastBookSaving}>
+                            {pastBookSaving ? 'Saving...' : 'Add to History'}
+                          </button>
+                        </form>
+
+                        <p className="description">
+                          Add books you've read before using this tracker.
+                          This won't affect your current reading progress.
+                        </p>
+                      </section>
+                    </>
+                  )}
+                </main>
+
+              ) : activePage === 'history' ? (
+                <main className="history-page">
 
           {/* History overview */}
           <section className="history-intro">

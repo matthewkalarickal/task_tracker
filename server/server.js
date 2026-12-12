@@ -15,6 +15,10 @@ const defaultTasksRouter = require('./routes/defaultTasks');
 
 app.use('/api/default-tasks', defaultTasksRouter);
 
+const readingTrackerRouter = require('./routes/readingTracker');
+
+app.use('/api/reading-tracker', readingTrackerRouter);
+
 const dailyTasksRouter = require('./routes/dailyTasks');
 
 app.use('/api/daily-tasks', dailyTasksRouter);

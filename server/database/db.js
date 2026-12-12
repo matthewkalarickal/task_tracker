@@ -77,11 +77,51 @@ if (!hasPositionColumn) {
   initializePositions();
 }
 
+// Add reading advancement tracking to daily tasks
+const hasReadingAdvancedColumn = db
+  .pragma('table_info(daily_tasks)')
+  .some((column) => column.name === 'reading_advanced');
+
+if (!hasReadingAdvancedColumn) {
+  db.exec(`
+    ALTER TABLE daily_tasks
+    ADD COLUMN reading_advanced INTEGER NOT NULL DEFAULT 0
+    CHECK(reading_advanced IN (0, 1));
+  `);
+}
+
 // Create the daily checklist tracking table
 db.exec(`
   CREATE TABLE IF NOT EXISTS daily_checklists (
     task_date TEXT PRIMARY KEY,
     initialized_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+`);
+
+// Create the reading tracker table
+db.exec(`
+  CREATE TABLE IF NOT EXISTS reading_tracker (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    book_title TEXT,
+    total_chapters INTEGER,
+    current_chapter INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'needs_new_book'
+      CHECK(status IN ('reading', 'needs_new_book')),
+    default_task_id INTEGER,
+
+    FOREIGN KEY (default_task_id)
+      REFERENCES default_tasks(id)
+      ON DELETE SET NULL
+  );
+`);
+
+// Create the finished books history table
+db.exec(`
+  CREATE TABLE IF NOT EXISTS finished_books (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    book_title TEXT NOT NULL,
+    total_chapters INTEGER NOT NULL,
+    completed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
 `);
 
