@@ -6,6 +6,21 @@ const db = require('../database/db');
 
 const { syncReadingProgress, getToday } = require('./reading-progress');
 
+function isValidDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false
+  }
+
+  const date = new Date(`${value}T00:00:00.000Z`)
+
+  return !Number.isNaN(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value
+}
+
+function isValidTime(value) {
+  return typeof value === 'string' &&
+    /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
+}
 
 // GET checklist for a specific date
 router.get('/', (req, res) => {
@@ -124,7 +139,13 @@ router.get('/', (req, res) => {
 // POST a new task to a specific day's checklist
 router.post('/', (req, res) => {
   try {
-    const { title, date, category_id } = req.body;
+    const {
+      title,
+      date,
+      category_id,
+      scheduled_date,
+      scheduled_time
+    } = req.body;
 
     if (
       typeof title !== 'string' ||
@@ -135,6 +156,26 @@ router.post('/', (req, res) => {
       return res.status(400).json({
         error: 'A valid task title and date are required'
       });
+    }
+
+    if (
+      scheduled_date !== undefined &&
+      scheduled_date !== null &&
+      !isValidDate(scheduled_date)
+    ) {
+      return res.status(400).json({
+        error: 'A valid scheduled date is required'
+      })
+    }
+
+    if (
+      scheduled_time !== undefined &&
+      scheduled_time !== null &&
+      !isValidTime(scheduled_time)
+    ) {
+      return res.status(400).json({
+        error: 'A valid scheduled time is required'
+      })
     }
 
     if (category_id !== undefined && category_id !== null) {
@@ -177,14 +218,18 @@ router.post('/', (req, res) => {
           task_date,
           completed,
           position,
-          category_id
+          category_id,
+          scheduled_date,
+          scheduled_time
         )
-        VALUES (?, ?, 0, ?, ?)
+        VALUES (?, ?, 0, ?, ?, ?, ?)
       `).run(
         title.trim(),
         date,
         nextPosition,
-        category_id ?? null
+        category_id ?? null,
+        scheduled_date ?? null,
+        scheduled_time ?? null
       );
 
       return db.prepare(`
@@ -381,6 +426,17 @@ router.post('/next-chapter', (req, res) => {
         };
       }
 
+      const readingCategory = db.prepare(`
+        SELECT id
+        FROM task_categories
+        WHERE LOWER(name) = 'reading'
+        LIMIT 1
+      `).get()
+
+      if (!readingCategory) {
+        throw new Error('Reading category was not created')
+      }
+
       const nextPosition = db.prepare(`
         SELECT COALESCE(MAX(position), -1) + 1 AS position
         FROM daily_tasks
@@ -392,21 +448,23 @@ router.post('/next-chapter', (req, res) => {
 
       const result = db.prepare(`
         INSERT INTO daily_tasks (
-          title,
-          task_date,
-          completed,
-          default_task_id,
-          position,
-          reading_chapter
+            title,
+            task_date,
+            completed,
+            default_task_id,
+            position,
+            reading_chapter,
+            category_id
         )
-        VALUES (?, ?, 0, ?, ?, ?)
+        VALUES (?, ?, 0, ?, ?, ?, ?)
       `).run(
         title,
         today,
         book.default_task_id,
         nextPosition,
-        book.current_chapter
-      );
+        book.current_chapter,
+        readingCategory.id
+      )
 
       return {
         task: db.prepare(`
@@ -433,139 +491,164 @@ router.post('/next-chapter', (req, res) => {
 });
 
 
-// PATCH task completion status, title, or category
+// PATCH task completion status, title, category, or schedule
 router.patch('/:id', (req, res) => {
   try {
-    const { completed, title, category_id } = req.body;
+    const {
+      completed,
+      title,
+      category_id,
+      scheduled_date,
+      scheduled_time
+    } = req.body;
+
     const taskId = req.params.id;
 
-    // Update completion status
-    if (completed !== undefined) {
-      if (
-        completed !== 0 && completed !== 1 &&
-        completed !== true && completed !== false
-      ) {
-        return res.status(400).json({
-          error: 'Valid completion status is required'
-        });
-      }
+    const hasCompleted = completed !== undefined;
+    const hasTitle = title !== undefined;
+    const hasCategory = category_id !== undefined;
+    const hasScheduledDate = scheduled_date !== undefined;
+    const hasScheduledTime = scheduled_time !== undefined;
 
-      const nextCompleted = Number(completed);
-
-      const updateTask = db.transaction(() => {
-        const task = db.prepare(`
-          SELECT *
-          FROM daily_tasks
-          WHERE id = ?
-        `).get(taskId);
-
-        if (!task) {
-          return null;
-        }
-
-        db.prepare(`
-          UPDATE daily_tasks
-          SET completed = ?
-          WHERE id = ?
-        `).run(nextCompleted, taskId);
-
-        syncReadingProgress();
-
-        return db.prepare(`
-          SELECT *
-          FROM daily_tasks
-          WHERE id = ?
-        `).get(taskId);
+    // Make sure at least one supported field was provided.
+    if (
+      !hasCompleted &&
+      !hasTitle &&
+      !hasCategory &&
+      !hasScheduledDate &&
+      !hasScheduledTime
+    ) {
+      return res.status(400).json({
+        error: 'At least one task field is required'
       });
-
-      const updatedTask = updateTask();
-
-      if (!updatedTask) {
-        return res.status(404).json({
-          error: 'Task not found'
-        });
-      }
-
-      return res.json(updatedTask);
     }
 
-    // Update task title
-    else if (title !== undefined) {
-      if (typeof title !== 'string' || !title.trim()) {
-        return res.status(400).json({
-          error: 'A valid task title is required'
-        });
-      }
-
-      const result = db.prepare(`
-        UPDATE daily_tasks
-        SET title = ?
-        WHERE id = ?
-      `).run(title.trim(), taskId);
-
-      if (result.changes === 0) {
-        return res.status(404).json({
-          error: 'Task not found'
-        });
-      }
-
-      const updatedTask = db.prepare(`
-        SELECT *
-        FROM daily_tasks
-        WHERE id = ?
-      `).get(taskId);
-
-      return res.json(updatedTask);
+    // Validate completion status.
+    if (
+      hasCompleted &&
+      completed !== 0 && completed !== 1 &&
+      completed !== true && completed !== false
+    ) {
+      return res.status(400).json({
+        error: 'Valid completion status is required'
+      });
     }
 
-    // Update task category
-    else if (category_id !== undefined) {
-      if (category_id !== null && !Number.isInteger(category_id)) {
+    // Validate title.
+    if (hasTitle && (typeof title !== 'string' || !title.trim())) {
+      return res.status(400).json({
+        error: 'A valid task title is required'
+      });
+    }
+
+    // Validate category.
+    if (hasCategory && category_id !== null) {
+      if (!Number.isInteger(category_id)) {
         return res.status(400).json({
           error: 'A valid category is required'
         });
       }
 
-      if (category_id !== null) {
-        const category = db.prepare(`
-          SELECT id
-          FROM task_categories
-          WHERE id = ?
-        `).get(category_id);
-
-        if (!category) {
-          return res.status(400).json({
-            error: 'Category not found'
-          });
-        }
-      }
-
-      const result = db.prepare(`
-        UPDATE daily_tasks
-        SET category_id = ?
+      const category = db.prepare(`
+        SELECT id
+        FROM task_categories
         WHERE id = ?
-      `).run(category_id, taskId);
+      `).get(category_id);
 
-      if (result.changes === 0) {
-        return res.status(404).json({
-          error: 'Task not found'
+      if (!category) {
+        return res.status(400).json({
+          error: 'Category not found'
         });
       }
+    }
 
-      const updatedTask = db.prepare(`
+    // Validate scheduled date.
+    if (
+      hasScheduledDate &&
+      scheduled_date !== null &&
+      !isValidDate(scheduled_date)
+    ) {
+      return res.status(400).json({
+        error: 'A valid scheduled date is required'
+      });
+    }
+
+    // Validate scheduled time.
+    if (
+      hasScheduledTime &&
+      scheduled_time !== null &&
+      !isValidTime(scheduled_time)
+    ) {
+      return res.status(400).json({
+        error: 'A valid scheduled time is required'
+      });
+    }
+
+    const updateTask = db.transaction(() => {
+      const existingTask = db.prepare(`
         SELECT *
         FROM daily_tasks
         WHERE id = ?
       `).get(taskId);
 
-      return res.json(updatedTask);
-    }
+      if (!existingTask) {
+        return null;
+      }
 
-    else {
-      return res.status(400).json({
-        error: 'A task title, completion status, or category is required'
+      const updates = [];
+      const values = [];
+
+      if (hasCompleted) {
+        updates.push('completed = ?');
+        values.push(Number(completed));
+      }
+
+      if (hasTitle) {
+        updates.push('title = ?');
+        values.push(title.trim());
+      }
+
+      if (hasCategory) {
+        updates.push('category_id = ?');
+        values.push(category_id);
+      }
+
+      if (hasScheduledDate) {
+        updates.push('scheduled_date = ?');
+        values.push(scheduled_date);
+      }
+
+      if (hasScheduledTime) {
+        updates.push('scheduled_time = ?');
+        values.push(scheduled_time);
+      }
+
+      db.prepare(`
+        UPDATE daily_tasks
+        SET ${updates.join(', ')}
+        WHERE id = ?
+      `).run(...values, taskId);
+
+      if (hasCompleted) {
+        syncReadingProgress();
+      }
+
+      return db.prepare(`
+        SELECT *
+        FROM daily_tasks
+        WHERE id = ?
+      `).get(taskId);
+    });
+
+    const updatedTask = updateTask();
+
+    if (!updatedTask) {
+      return res.status(404).json({
+        error: 'Task not found'
       });
     }
+
+    res.json(updatedTask);
 
   } catch (error) {
     res.status(500).json({ error: error.message });

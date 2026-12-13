@@ -219,6 +219,8 @@ function App() {
   const [newTask, setNewTask] = useState('')
   const [editingTaskId, setEditingTaskId] = useState(null)
   const [editedTaskTitle, setEditedTaskTitle] = useState('')
+  const [editedTaskScheduledDate, setEditedTaskScheduledDate] = useState('')
+  const [editedTaskScheduledTime, setEditedTaskScheduledTime] = useState('')
   const [newDefaultTask, setNewDefaultTask] = useState('')
   const [editingDefaultTaskId, setEditingDefaultTaskId] = useState(null)
   const [editedDefaultTaskTitle, setEditedDefaultTaskTitle] = useState('')
@@ -226,7 +228,11 @@ function App() {
   const [error, setError] = useState('')
 
   const [newTaskCategoryId, setNewTaskCategoryId] = useState('')
+  const [newTaskScheduledDate, setNewTaskScheduledDate] = useState('')
+  const [newTaskScheduledTime, setNewTaskScheduledTime] = useState('')
   const [newCalendarTaskCategoryId, setNewCalendarTaskCategoryId] = useState('')
+  const [newCalendarTaskScheduledDate, setNewCalendarTaskScheduledDate] = useState('')
+  const [newCalendarTaskScheduledTime, setNewCalendarTaskScheduledTime] = useState('')
   const [newDefaultTaskCategoryId, setNewDefaultTaskCategoryId] = useState('')
 
   const [taskFilter, setTaskFilter] = useState('all')
@@ -333,7 +339,7 @@ function App() {
   const [addingNextChapter, setAddingNextChapter] = useState(false)
   const [readingBookTitle, setReadingBookTitle] = useState('')
   const [readingTotalChapters, setReadingTotalChapters] = useState('')
-  const [readingCurrentChapter, setReadingCurrentChapter] = useState('1')
+  const [readingCurrentChapter, setReadingCurrentChapter] = useState('')
   const [readingSaving, setReadingSaving] = useState(false)
   const [pastBookTitle, setPastBookTitle] = useState('')
   const [pastBookChapters, setPastBookChapters] = useState('')
@@ -745,6 +751,8 @@ function App() {
           category_id: newTaskCategoryId
             ? Number(newTaskCategoryId)
             : null,
+          scheduled_date: newTaskScheduledDate || null,
+          scheduled_time: newTaskScheduledTime || null,
         }),
       })
 
@@ -758,6 +766,8 @@ function App() {
       setTasks((currentTasks) => [...currentTasks, task])
       setNewTask('')
       setNewTaskCategoryId('')
+      setNewTaskScheduledDate('')
+      setNewTaskScheduledTime('')
     } catch (err) {
       setError(err.message)
     }
@@ -1068,6 +1078,19 @@ function App() {
       return
     }
 
+    const currentChapter = readingCurrentChapter.trim()
+      ? Number(readingCurrentChapter)
+      : 1
+
+    if (
+      !Number.isInteger(currentChapter) ||
+      currentChapter < 1 ||
+      currentChapter > chapters
+    ) {
+      setError('Current chapter must be between 1 and the total number of chapters')
+      return
+    }
+
     try {
       setReadingSaving(true)
       setError('')
@@ -1080,7 +1103,9 @@ function App() {
         body: JSON.stringify({
           bookTitle: readingBookTitle,
           totalChapters: chapters,
-          currentChapter: Number(readingCurrentChapter),
+          currentChapter: readingCurrentChapter.trim()
+            ? Number(readingCurrentChapter)
+            : 1,
         })
       })
 
@@ -1093,7 +1118,7 @@ function App() {
 
       setReadingBookTitle('')
       setReadingTotalChapters('')
-      setReadingCurrentChapter('1')
+      setReadingCurrentChapter('')
 
       // Refresh the book collection and today's checklist.
       await Promise.all([
@@ -1477,6 +1502,8 @@ async function addPastBook(event) {
           category_id: newCalendarTaskCategoryId
             ? Number(newCalendarTaskCategoryId)
             : null,
+          scheduled_date: newCalendarTaskScheduledDate || null,
+          scheduled_time: newCalendarTaskScheduledTime || null,
         }),
       })
 
@@ -1495,6 +1522,8 @@ async function addPastBook(event) {
 
       setNewCalendarTask('')
       setNewCalendarTaskCategoryId('')
+      setNewCalendarTaskScheduledDate('')
+      setNewCalendarTaskScheduledTime('')
 
       await fetchCalendarData()
     } catch (err) {
@@ -1506,12 +1535,16 @@ async function addPastBook(event) {
   function startEditingCalendarTask(task) {
     setEditingTaskId(task.id)
     setEditedTaskTitle(task.title)
+    setEditedTaskScheduledDate(task.scheduled_date || '')
+    setEditedTaskScheduledTime(task.scheduled_time || '')
   }
 
   // Start editing a dashboard task
   function startEditingTask(task) {
     setEditingTaskId(task.id)
     setEditedTaskTitle(task.title)
+    setEditedTaskScheduledDate(task.scheduled_date || '')
+    setEditedTaskScheduledTime(task.scheduled_time || '')
   }
 
   // Save an edited calendar task
@@ -1531,6 +1564,8 @@ async function addPastBook(event) {
         },
         body: JSON.stringify({
           title: editedTaskTitle,
+          scheduled_date: editedTaskScheduledDate || null,
+          scheduled_time: editedTaskScheduledTime || null,
         }),
       })
 
@@ -1556,6 +1591,8 @@ async function addPastBook(event) {
 
       setEditingTaskId(null)
       setEditedTaskTitle('')
+      setEditedTaskScheduledDate('')
+      setEditedTaskScheduledTime('')
 
       await fetchCalendarData()
     } catch (err) {
@@ -1580,6 +1617,8 @@ async function addPastBook(event) {
         },
         body: JSON.stringify({
           title: editedTaskTitle,
+          scheduled_date: editedTaskScheduledDate || null,
+          scheduled_time: editedTaskScheduledTime || null,
         }),
       })
 
@@ -1597,6 +1636,8 @@ async function addPastBook(event) {
 
       setEditingTaskId(null)
       setEditedTaskTitle('')
+      setEditedTaskScheduledDate('')
+      setEditedTaskScheduledTime('')
     } catch (err) {
       setError(err.message)
     }
@@ -2010,6 +2051,22 @@ async function addPastBook(event) {
                     ))}
                   </select>
 
+                  <input
+                    type="date"
+                    value={newTaskScheduledDate}
+                    onChange={(event) => setNewTaskScheduledDate(event.target.value)}
+                    aria-label="Scheduled date (optional)"
+                    title="Scheduled date (optional)"
+                  />
+
+                  <input
+                    type="time"
+                    value={newTaskScheduledTime}
+                    onChange={(event) => setNewTaskScheduledTime(event.target.value)}
+                    aria-label="Scheduled time (optional)"
+                    title="Scheduled time (optional)"
+                  />
+
                   <button type="submit">Add Task</button>
                 </form>
 
@@ -2111,70 +2168,60 @@ async function addPastBook(event) {
                           clearDragState()
                         }}
                       >
-                        <span className="drag-handle" aria-hidden="true">
-                          ⠿
-                        </span>
 
-                        {editingTaskId === task.id ? (
-                          <>
-                            <input
-                              type="text"
-                              value={editedTaskTitle}
-                              onChange={(event) =>
-                                setEditedTaskTitle(event.target.value)
-                              }
-                              onKeyDown={(event) => {
-                                if (event.key === 'Enter') {
-                                  event.preventDefault()
-                                  saveEditedTask(task.id)
-                                }
+                        <>
+                          <div className="task-row">
+                            <span className="drag-handle" aria-hidden="true">
+                              ⠿
+                            </span>
+                            <div className="task-label">
+                              <div className="task-title-group">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(task.completed)}
+                                  onClick={(event) => event.stopPropagation()}
+                                  onChange={(event) =>
+                                    toggleTask(task.id, event.target.checked)
+                                  }
+                                />
 
-                                if (event.key === 'Escape') {
-                                  setEditingTaskId(null)
-                                  setEditedTaskTitle('')
-                                }
-                              }}
-                              autoFocus
-                            />
+                                <span className={`task-title ${task.completed ? 'completed' : ''}`}>
+                                  {task.title}
+                                </span>
 
-                            <div className="task-actions">
-                              <button onClick={() => saveEditedTask(task.id)}>
-                                Save
-                              </button>
-                              <button
-                                onClick={() => {
-                                  setEditingTaskId(null)
-                                  setEditedTaskTitle('')
-                                }}
-                              >
-                                Cancel
-                              </button>
+                                <TaskCategory
+                                  categoryId={task.category_id}
+                                  categories={categories}
+                                  onChange={(categoryId) =>
+                                    updateTaskCategory(task.id, categoryId)
+                                  }
+                                />
+                              </div>
+
+                              {(task.scheduled_date || task.scheduled_time) && (
+                                <div className="task-schedule">
+                                  {task.scheduled_date && (
+                                    <span className="task-schedule-item">
+                                      <CalendarDays size={14} />
+                                      {new Date(`${task.scheduled_date}T00:00:00`).toLocaleDateString(
+                                        'en-US',
+                                        { month: 'short', day: 'numeric' }
+                                      )}
+                                    </span>
+                                  )}
+
+                                  {task.scheduled_time && (
+                                    <span className="task-schedule-item">
+                                      <Clock3 size={14} />
+                                      {new Date(`2000-01-01T${task.scheduled_time}`).toLocaleTimeString(
+                                        'en-US',
+                                        { hour: 'numeric', minute: '2-digit' }
+                                      )}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                             </div>
-                          </>
-                        ) : (
-                          <>
-                            <label className="task-label">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(task.completed)}
-                                onClick={(event) => event.stopPropagation()}
-                                onChange={(event) =>
-                                  toggleTask(task.id, event.target.checked)
-                                }
-                              />
-
-                              <span className={task.completed ? 'completed' : ''}>
-                                {task.title}
-                              </span>
-
-                              <TaskCategory
-                                categoryId={task.category_id}
-                                categories={categories}
-                                onChange={(categoryId) =>
-                                  updateTaskCategory(task.id, categoryId)
-                                }
-                              />
-                            </label>
 
                             <div className="task-actions">
                               {(() => {
@@ -2189,32 +2236,112 @@ async function addPastBook(event) {
                                     }}
                                     disabled={addingNextChapter}
                                   >
-                                    {addingNextChapter
-                                      ? 'Adding...'
-                                      : 'Add Next Chapter'}
+                                    {addingNextChapter ? 'Adding...' : 'Add Next Chapter'}
                                   </button>
                                 )
                               })()}
 
-                              <button
-                                className="edit-button"
-                                onClick={() => startEditingTask(task)}
-                                aria-label={`Edit ${task.title}`}
+                              <details
+                                className="task-menu"
+                                onClick={(event) => event.stopPropagation()}
                               >
-                                Edit
-                              </button>
+                                <summary
+                                  className="task-menu-trigger"
+                                  aria-label={`More options for ${task.title}`}
+                                  onClick={(event) => event.stopPropagation()}
+                                >
+                                  <span>⋯</span>
+                                </summary>
 
-                              <button
-                                className="delete-button"
-                                onClick={() => deleteTask(task.id)}
-                                aria-label={`Delete ${task.title}`}
-                                title={`Delete ${task.title}`}
-                              >
-                                <Trash2 size={16} strokeWidth={1.8} />
-                              </button>
+                                <div className="task-menu-dropdown">
+                                  <button
+                                    type="button"
+                                    onClick={(event) => {
+                                      startEditingTask(task)
+                                      event.currentTarget.closest('details')?.removeAttribute('open')
+                                    }}
+                                  >
+                                    Edit Task
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    className="task-menu-delete"
+                                    onClick={() => deleteTask(task.id)}
+                                  >
+                                    Delete Task
+                                  </button>
+                                </div>
+                              </details>
                             </div>
-                          </>
-                        )}
+                          </div>
+
+                          {editingTaskId === task.id && (
+                            <div className="task-edit-panel">
+                              <div className="task-edit-fields">
+                                <input
+                                  type="text"
+                                  value={editedTaskTitle}
+                                  onChange={(event) =>
+                                    setEditedTaskTitle(event.target.value)
+                                  }
+                                  onKeyDown={(event) => {
+                                    if (event.key === 'Enter') {
+                                      event.preventDefault()
+                                      saveEditedTask(task.id)
+                                    }
+
+                                    if (event.key === 'Escape') {
+                                      setEditingTaskId(null)
+                                      setEditedTaskTitle('')
+                                      setEditedTaskScheduledDate('')
+                                      setEditedTaskScheduledTime('')
+                                    }
+                                  }}
+                                  autoFocus
+                                  placeholder="Task title"
+                                />
+
+                                <input
+                                  type="date"
+                                  value={editedTaskScheduledDate}
+                                  onChange={(event) =>
+                                    setEditedTaskScheduledDate(event.target.value)
+                                  }
+                                />
+
+                                <input
+                                  type="time"
+                                  value={editedTaskScheduledTime}
+                                  onChange={(event) =>
+                                    setEditedTaskScheduledTime(event.target.value)
+                                  }
+                                />
+                              </div>
+
+                              <div className="task-edit-actions">
+                                <button
+                                  type="button"
+                                  onClick={() => saveEditedTask(task.id)}
+                                >
+                                  Save Changes
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingTaskId(null)
+                                    setEditedTaskTitle('')
+                                    setEditedTaskScheduledDate('')
+                                    setEditedTaskScheduledTime('')
+                                  }}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </>
                       </div>
                     ))}
                   </div>
@@ -2234,11 +2361,17 @@ async function addPastBook(event) {
                     </div>
 
                     <h2>
-                      {completionPercentage === 100 && totalTasks > 0
-                        ? 'All done. Great work!'
-                        : remainingTasks === 0
-                          ? 'Ready when you are.'
-                          : 'Keep building momentum.'}
+                      {totalTasks === 0
+                        ? 'Ready when you are.'
+                        : completionPercentage === 100
+                          ? 'All done. Great work!'
+                          : completionPercentage >= 80
+                            ? 'Almost there. Keep it going!'
+                            : completionPercentage >= 50
+                              ? "You're making great progress."
+                              : completionPercentage > 0
+                                ? 'Keep building momentum.'
+                                : "A fresh start. Let's make today count."}
                     </h2>
 
                     <p className="overview-subtitle">
@@ -2583,6 +2716,22 @@ async function addPastBook(event) {
                 ))}
               </select>
 
+              <input
+                type="date"
+                value={newCalendarTaskScheduledDate}
+                onChange={(event) =>
+                  setNewCalendarTaskScheduledDate(event.target.value)
+                }
+              />
+
+              <input
+                type="time"
+                value={newCalendarTaskScheduledTime}
+                onChange={(event) =>
+                  setNewCalendarTaskScheduledTime(event.target.value)
+                }
+              />
+
               <button type="submit">Add Task</button>
             </form>
 
@@ -2629,61 +2778,169 @@ async function addPastBook(event) {
 
                 clearDragState()
               }}
-            >
-              {selectedDayTasks.map((task) => (
-                <div 
-                  className={`task-item ${
-                    task.completed ? 'task-completed' : ''
-                  } ${
-                    draggedTaskId === task.id ? 'dragging' : ''
-                  } ${
-                    getTaskDropClass(task, selectedDayTasks)
-                  }`}
-                  key={task.id}
-                  draggable={editingTaskId !== task.id}
-                  onClick={(event) => {
-                    if (
-                      editingTaskId === task.id ||
-                      event.target.closest('button, input, label')
-                    ) {
-                      return
-                    }
+            >              
+            {selectedDayTasks.map((task) => (
+              <div
+                className={`task-item ${
+                  task.completed ? 'task-completed' : ''
+                } ${
+                  draggedTaskId === task.id ? 'dragging' : ''
+                } ${
+                  getTaskDropClass(task, selectedDayTasks)
+                }`}
+                key={task.id}
+                draggable={editingTaskId !== task.id}
+                onClick={(event) => {
+                  if (
+                    editingTaskId === task.id ||
+                    event.target.closest('button, input')
+                  ) {
+                    return
+                  }
 
-                    toggleCalendarTask(task.id, !task.completed)
-                  }}
-                  onDragStart={(event) => {
-                    if (event.target.closest('button, input, label, textarea, select')) {
-                      event.preventDefault()
-                      return
-                    }
-
-                    setDraggedTaskId(task.id)
-                    event.dataTransfer.effectAllowed = 'move'
-                    event.dataTransfer.setData('text/plain', String(task.id))
-                  }}
-                  onDragOver={(event) => {
-                    if (task.id === draggedTaskId) return
-
-                    event.preventDefault()
-
-                    const slotIndex = calculateDropSlotIndex(
-                      event,
-                      task,
-                      selectedDayTasks
+                  toggleCalendarTask(task.id, !task.completed)
+                }}
+                onDragStart={(event) => {
+                  if (
+                    event.target.closest(
+                      'button, input, label, textarea, select, summary, .task-menu'
                     )
+                  ) {
+                    event.preventDefault()
+                    return
+                  }
 
-                    updateDropSlot(slotIndex)
-                  }}
-                  onDragEnd={() => {
-                    clearDragState()
-                  }}
-                >
+                  setDraggedTaskId(task.id)
+                  event.dataTransfer.effectAllowed = 'move'
+                  event.dataTransfer.setData('text/plain', String(task.id))
+                }}
+                onDragOver={(event) => {
+                  if (task.id === draggedTaskId) return
+
+                  event.preventDefault()
+
+                  const slotIndex = calculateDropSlotIndex(
+                    event,
+                    task,
+                    selectedDayTasks
+                  )
+
+                  updateDropSlot(slotIndex)
+                }}
+                onDragEnd={() => {
+                  clearDragState()
+                }}
+              >
+                <div className="task-row">
                   <span className="drag-handle" aria-hidden="true">
                     ⠿
                   </span>
 
-                  {editingTaskId === task.id ? (
-                    <>
+                  <div className="task-label">
+                    <div className="task-title-group">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(task.completed)}
+                        onClick={(event) => event.stopPropagation()}
+                        onChange={(event) =>
+                          toggleCalendarTask(task.id, event.target.checked)
+                        }
+                      />
+
+                      <span className={`task-title ${task.completed ? 'completed' : ''}`}>
+                        {task.title}
+                      </span>
+
+                      <TaskCategory
+                        categoryId={task.category_id}
+                        categories={categories}
+                        onChange={(categoryId) =>
+                          updateTaskCategory(task.id, categoryId)
+                        }
+                      />
+                    </div>
+
+                    {(task.scheduled_date || task.scheduled_time) && (
+                      <div className="task-schedule">
+                        {task.scheduled_date && (
+                          <span>
+                            <CalendarDays size={13} strokeWidth={1.8} />
+                            {new Date(`${task.scheduled_date}T00:00:00`).toLocaleDateString(
+                              'en-US',
+                              { month: 'short', day: 'numeric' }
+                            )}
+                          </span>
+                        )}
+
+                        {task.scheduled_time && (
+                          <span>
+                            <Clock3 size={13} strokeWidth={1.8} />
+                            {new Date(`2000-01-01T${task.scheduled_time}`).toLocaleTimeString(
+                              'en-US',
+                              { hour: 'numeric', minute: '2-digit' }
+                            )}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="task-actions">
+                    {selectedDate === today && (() => {
+                      const nextBook = getNextChapterBook(task, selectedDayTasks)
+
+                      return nextBook && (
+                        <button
+                          className="add-chapter-button"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            addNextChapter(nextBook.id)
+                          }}
+                          disabled={addingNextChapter}
+                        >
+                          {addingNextChapter ? 'Adding...' : 'Add Next Chapter'}
+                        </button>
+                      )
+                    })()}
+
+                    <details
+                      className="task-menu"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <summary
+                        className="task-menu-trigger"
+                        aria-label={`More options for ${task.title}`}
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <span>⋯</span>
+                      </summary>
+
+                      <div className="task-menu-dropdown">
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            startEditingCalendarTask(task)
+                            event.currentTarget.closest('details')?.removeAttribute('open')
+                          }}
+                        >
+                          Edit Task
+                        </button>
+
+                        <button
+                          type="button"
+                          className="task-menu-delete"
+                          onClick={() => deleteCalendarTask(task.id)}
+                        >
+                          Delete Task
+                        </button>
+                      </div>
+                    </details>
+                  </div>
+                </div>
+
+                {editingTaskId === task.id && (
+                  <div className="task-edit-panel">
+                    <div className="task-edit-fields">
                       <input
                         type="text"
                         value={editedTaskTitle}
@@ -2699,91 +2956,56 @@ async function addPastBook(event) {
                           if (event.key === 'Escape') {
                             setEditingTaskId(null)
                             setEditedTaskTitle('')
+                            setEditedTaskScheduledDate('')
+                            setEditedTaskScheduledTime('')
                           }
                         }}
                         autoFocus
+                        placeholder="Task title"
                       />
 
-                      <div className="task-actions">
-                        <button
-                          onClick={() => saveEditedCalendarTask(task.id)}
-                        >
-                          Save
-                        </button>
+                      <input
+                        type="date"
+                        value={editedTaskScheduledDate}
+                        onChange={(event) =>
+                          setEditedTaskScheduledDate(event.target.value)
+                        }
+                      />
 
-                        <button
-                          onClick={() => {
-                            setEditingTaskId(null)
-                            setEditedTaskTitle('')
-                          }}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <label className="task-label">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(task.completed)}
-                          onChange={(event) =>
-                            toggleCalendarTask(task.id, event.target.checked)
-                          }
-                        />
+                      <input
+                        type="time"
+                        value={editedTaskScheduledTime}
+                        onChange={(event) =>
+                          setEditedTaskScheduledTime(event.target.value)
+                        }
+                      />
+                    </div>
 
-                        <span className={task.completed ? 'completed' : ''}>
-                          {task.title}
-                        </span>
+                    <div className="task-edit-actions">
+                      <button
+                        type="button"
+                        onClick={() => saveEditedCalendarTask(task.id)}
+                      >
+                        Save Changes
+                      </button>
 
-                        <TaskCategory
-                          categoryId={task.category_id}
-                          categories={categories}
-                          onChange={(categoryId) =>
-                            updateTaskCategory(task.id, categoryId)
-                          }
-                        />
-                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingTaskId(null)
+                          setEditedTaskTitle('')
+                          setEditedTaskScheduledDate('')
+                          setEditedTaskScheduledTime('')
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
 
-                      <div className="task-actions">
-                        {selectedDate === today && (() => {
-                          const nextBook = getNextChapterBook(task, selectedDayTasks)
-
-                          return nextBook && (
-                            <button
-                              className="add-chapter-button"
-                              onClick={(event) => {
-                                event.stopPropagation()
-                                addNextChapter(nextBook.id)
-                              }}
-                              disabled={addingNextChapter}
-                            >
-                              {addingNextChapter ? 'Adding...' : 'Add Next Chapter'}
-                            </button>
-                          )
-                        })()}
-
-                        <button
-                          className="edit-button"
-                          onClick={() => startEditingCalendarTask(task)}
-                          aria-label={`Edit ${task.title}`}
-                        >
-                          Edit
-                        </button>
-
-                        <button
-                          className="delete-button"
-                          onClick={() => deleteCalendarTask(task.id)}
-                          aria-label={`Delete ${task.title}`}
-                          title={`Delete ${task.title}`}
-                        >
-                          <Trash2 size={16} strokeWidth={1.8} />
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              ))}
             </div>
 
             )}
@@ -2971,129 +3193,139 @@ async function addPastBook(event) {
                   </span>
                 </div>
 
-                <form className="category-create-form" onSubmit={addCategory}>
-                  <input
-                    type="text"
-                    value={newCategoryName}
-                    onChange={(event) => setNewCategoryName(event.target.value)}
-                    placeholder="New category name..."
-                    maxLength={40}
-                  />
+                {/* Existing categories */}
+                <div className="category-management-list">
+                  <h3>Current Categories</h3>
 
-                  <div className="category-form-options">
-                    <CategoryIconPicker
-                      value={newCategoryIcon}
-                      onChange={setNewCategoryIcon}
-                    />
-
-                    <input
-                      type="color"
-                      value={newCategoryColor}
-                      onChange={(event) => setNewCategoryColor(event.target.value)}
-                      aria-label="Category color"
-                    />
-                  </div>
-
-                  <button type="submit" disabled={!newCategoryName.trim()}>
-                    <span>+</span> Create Category
-                  </button>
-                </form>
-
-                <div className="category-list">
-                  {categories.length === 0 ? (
-                    <div className="category-empty-state">
-                      <Folder size={25} />
-                      <p>No categories yet</p>
-                      <span>Create a category to organize your tasks.</span>
-                    </div>
-                  ) : (
-                    categories.map((category) => (
-                      <div className="category-item" key={category.id}>
-                        {editingCategoryId === category.id ? (
-                          <div className="category-edit-form">
-                            <input
-                              type="text"
-                              value={editedCategoryName}
-                              onChange={(event) =>
-                                setEditedCategoryName(event.target.value)
-                              }
-                              maxLength={40}
-                            />
-
-                            <div className="category-form-options">
-                              <CategoryIconPicker
-                                value={editedCategoryIcon}
-                                onChange={setEditedCategoryIcon}
-                              />
-
+                  <div className="category-list">
+                    {categories.length === 0 ? (
+                      <div className="category-empty-state">
+                        <Folder size={25} />
+                        <p>No categories yet</p>
+                        <span>Create a category to organize your tasks.</span>
+                      </div>
+                    ) : (
+                      categories.map((category) => (
+                        <div className="category-item" key={category.id}>
+                          {editingCategoryId === category.id ? (
+                            <div className="category-edit-form">
                               <input
-                                type="color"
-                                value={editedCategoryColor}
+                                type="text"
+                                value={editedCategoryName}
                                 onChange={(event) =>
-                                  setEditedCategoryColor(event.target.value)
+                                  setEditedCategoryName(event.target.value)
                                 }
-                                aria-label="Edit category color"
+                                maxLength={40}
                               />
-                            </div>
 
-                            <div className="category-edit-actions">
-                              <button
-                                type="button"
-                                className="recurring-save-button"
-                                onClick={() => saveCategoryEdit(category.id)}
-                              >
-                                Save
-                              </button>
+                              <div className="category-form-options">
+                                <CategoryIconPicker
+                                  value={editedCategoryIcon}
+                                  onChange={setEditedCategoryIcon}
+                                />
 
-                              <button
-                                type="button"
-                                className="recurring-cancel-button"
-                                onClick={cancelEditingCategory}
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <>
-                            <div className="category-item-info">
-                              <div
-                                className="category-icon"
-                                style={{
-                                  color: category.color,
-                                  backgroundColor: `${category.color}20`,
-                                }}
-                              >
-                                <CategoryIcon name={category.icon} size={18} />
+                                <input
+                                  type="color"
+                                  value={editedCategoryColor}
+                                  onChange={(event) =>
+                                    setEditedCategoryColor(event.target.value)
+                                  }
+                                  aria-label="Edit category color"
+                                />
                               </div>
 
-                              <span>{category.name}</span>
-                            </div>
+                              <div className="category-edit-actions">
+                                <button
+                                  type="button"
+                                  className="recurring-save-button"
+                                  onClick={() => saveCategoryEdit(category.id)}
+                                >
+                                  Save
+                                </button>
 
-                            <div className="category-item-actions">
-                              <button
-                                type="button"
-                                className="recurring-edit-button"
-                                onClick={() => startEditingCategory(category)}
-                                aria-label={`Edit ${category.name}`}
-                              >
-                                Edit
-                              </button>
-
-                              <button
-                                type="button"
-                                className="delete-button"
-                                onClick={() => deleteCategory(category.id)}
-                                aria-label={`Delete ${category.name}`}
-                              >
-                                ×
-                              </button>
+                                <button
+                                  type="button"
+                                  className="recurring-cancel-button"
+                                  onClick={cancelEditingCategory}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
                             </div>
-                          </>
-                        )}
-                      </div>
-                    ))
-                  )}
+                          ) : (
+                            <>
+                              <div className="category-item-info">
+                                <div
+                                  className="category-icon"
+                                  style={{
+                                    color: category.color,
+                                    backgroundColor: `${category.color}20`,
+                                  }}
+                                >
+                                  <CategoryIcon name={category.icon} size={18} />
+                                </div>
+
+                                <span>{category.name}</span>
+                              </div>
+
+                              <div className="category-item-actions">
+                                <button
+                                  type="button"
+                                  className="recurring-edit-button"
+                                  onClick={() => startEditingCategory(category)}
+                                  aria-label={`Edit ${category.name}`}
+                                >
+                                  Edit
+                                </button>
+
+                                <button
+                                  type="button"
+                                  className="delete-button"
+                                  onClick={() => deleteCategory(category.id)}
+                                  aria-label={`Delete ${category.name}`}
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                {/* Create category */}
+                <div className="category-management-create">
+                  <h3>New Category</h3>
+
+                  <form className="category-create-form" onSubmit={addCategory}>
+                    <input
+                      type="text"
+                      value={newCategoryName}
+                      onChange={(event) => setNewCategoryName(event.target.value)}
+                      placeholder="New category name..."
+                      maxLength={40}
+                    />
+
+                    <div className="category-form-options">
+                      <CategoryIconPicker
+                        value={newCategoryIcon}
+                        onChange={setNewCategoryIcon}
+                      />
+
+                      <input
+                        type="color"
+                        value={newCategoryColor}
+                        onChange={(event) => setNewCategoryColor(event.target.value)}
+                        aria-label="Category color"
+                      />
+                    </div>
+
+                    <button type="submit" disabled={!newCategoryName.trim()}>
+                      <span>+</span> Create Category
+                    </button>
+                  </form>
                 </div>
               </section>
             </div>
@@ -3245,8 +3477,7 @@ async function addPastBook(event) {
                         step="1"
                         value={readingCurrentChapter}
                         onChange={(event) => setReadingCurrentChapter(event.target.value)}
-                        placeholder="Next chapter to read"
-                        required
+                        placeholder="Current chapter (optional)"
                       />
 
                       <button type="submit" disabled={readingSaving}>
@@ -3255,9 +3486,8 @@ async function addPastBook(event) {
                     </form>
 
                     <p className="description">
-                      Enter the next chapter you need to read. You can start at Chapter 1
-                      or pick up where you left off. Each book has its own chapter progress
-                      and recurring daily task.
+                      Enter the next chapter you need to read. Leave this blank to start at
+                      Chapter 1, or enter a chapter number if you're picking up where you left off.
                     </p>
                   </section>
 

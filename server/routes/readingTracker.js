@@ -5,12 +5,57 @@ const router = express.Router();
 const db = require('../database/db');
 const { syncReadingProgress, getToday } = require('./reading-progress');
 
+function getOrCreateReadingCategory() {
+  let category = db.prepare(`
+    SELECT id
+    FROM task_categories
+    WHERE LOWER(name) = 'reading'
+    LIMIT 1
+  `).get()
+
+  if (!category) {
+    const result = db.prepare(`
+      INSERT INTO task_categories (name, icon, color)
+      VALUES ('Reading', 'book-open', '#FFFFFF')
+    `).run()
+
+    category = { id: result.lastInsertRowid }
+  }
+
+  const categoryId = category.id
+
+  // Assign the category to all existing reading recurring tasks.
+  db.prepare(`
+    UPDATE default_tasks
+    SET category_id = ?
+    WHERE id IN (
+      SELECT default_task_id
+      FROM reading_books
+      WHERE default_task_id IS NOT NULL
+    )
+  `).run(categoryId)
+
+  // Assign the category to all existing daily reading tasks.
+  db.prepare(`
+    UPDATE daily_tasks
+    SET category_id = ?
+    WHERE default_task_id IN (
+      SELECT default_task_id
+      FROM reading_books
+      WHERE default_task_id IS NOT NULL
+    )
+  `).run(categoryId)
+
+  return categoryId
+}
+
 // GET all books and finished-book history
 router.get('/', (req, res) => {
   try {
     const syncProgress = db.transaction(() => {
-      syncReadingProgress();
-    });
+      getOrCreateReadingCategory()
+      syncReadingProgress()
+    })
 
     syncProgress();
 
@@ -130,6 +175,7 @@ router.post('/', (req, res) => {
     const today = getToday();
 
     const saveBook = db.transaction(() => {
+      const readingCategoryId = getOrCreateReadingCategory()
       const nextDefaultPosition = db.prepare(`
         SELECT COALESCE(MAX(position), -1) + 1 AS position
         FROM default_tasks
@@ -140,10 +186,11 @@ router.post('/', (req, res) => {
           title,
           active,
           position,
-          reading_chapter
+          reading_chapter,
+          category_id
         )
-        VALUES (?, 1, ?, ?)
-      `).run(title, nextDefaultPosition, requestedChapter);
+        VALUES (?, 1, ?, ?, ?)
+      `).run(title, nextDefaultPosition, requestedChapter, readingCategoryId)
 
       const defaultTaskId = defaultTaskResult.lastInsertRowid;
 
@@ -183,16 +230,18 @@ router.post('/', (req, res) => {
           completed,
           default_task_id,
           position,
-          reading_chapter
+          reading_chapter,
+          category_id
         )
-        VALUES (?, ?, 0, ?, ?, ?)
+        VALUES (?, ?, 0, ?, ?, ?, ?)
       `).run(
         title,
         today,
         defaultTaskId,
         nextPosition,
-        requestedChapter
-      );
+        requestedChapter,
+        readingCategoryId
+      )
 
       return db.prepare(`
         SELECT *

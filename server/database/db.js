@@ -169,6 +169,30 @@ if (!hasDailyReadingChapter) {
   `)
 }
 
+// Add optional scheduling date to daily tasks
+const hasScheduledDateColumn = db
+  .pragma('table_info(daily_tasks)')
+  .some((column) => column.name === 'scheduled_date')
+
+if (!hasScheduledDateColumn) {
+  db.exec(`
+    ALTER TABLE daily_tasks
+    ADD COLUMN scheduled_date TEXT;
+  `)
+}
+
+// Add optional scheduling time to daily tasks
+const hasScheduledTimeColumn = db
+  .pragma('table_info(daily_tasks)')
+  .some((column) => column.name === 'scheduled_time')
+
+if (!hasScheduledTimeColumn) {
+  db.exec(`
+    ALTER TABLE daily_tasks
+    ADD COLUMN scheduled_time TEXT;
+  `)
+}
+
 // Create the daily checklist tracking table
 db.exec(`
   CREATE TABLE IF NOT EXISTS daily_checklists (
