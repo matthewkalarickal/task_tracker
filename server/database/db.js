@@ -193,6 +193,30 @@ if (!hasScheduledTimeColumn) {
   `)
 }
 
+// Add optional deadline date to daily tasks
+const hasDeadlineDateColumn = db
+  .pragma('table_info(daily_tasks)')
+  .some((column) => column.name === 'deadline_date')
+
+if (!hasDeadlineDateColumn) {
+  db.exec(`
+    ALTER TABLE daily_tasks
+    ADD COLUMN deadline_date TEXT;
+  `)
+}
+
+// Add optional deadline time to daily tasks
+const hasDeadlineTimeColumn = db
+  .pragma('table_info(daily_tasks)')
+  .some((column) => column.name === 'deadline_time')
+
+if (!hasDeadlineTimeColumn) {
+  db.exec(`
+    ALTER TABLE daily_tasks
+    ADD COLUMN deadline_time TEXT;
+  `)
+}
+
 // Create the daily checklist tracking table
 db.exec(`
   CREATE TABLE IF NOT EXISTS daily_checklists (

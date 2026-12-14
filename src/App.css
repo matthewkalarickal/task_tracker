@@ -796,6 +796,227 @@ input[type="date"] {
   font-weight: 500;
 }
 
+
+/* Daily overview mini statistics */
+
+.overview-mini-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.overview-mini-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  transition:
+    border-color var(--transition),
+    background var(--transition),
+    transform var(--transition);
+}
+
+.overview-mini-stat:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-light);
+  background: var(--surface-elevated);
+}
+
+.overview-mini-stat svg {
+  color: var(--accent-hover);
+}
+
+.overview-mini-stat strong {
+  color: var(--text-primary);
+  font-size: 23px;
+  font-weight: 750;
+  letter-spacing: -0.7px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.overview-mini-stat span {
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 550;
+}
+
+
+/* Deadline overview */
+
+.dashboard-deadlines {
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.dashboard-deadlines .section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.dashboard-deadlines .section-header h2 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.8px;
+  line-height: 1.25;
+}
+
+.dashboard-deadlines .overview-title .section-label {
+  color: var(--accent-hover);
+}
+
+.dashboard-deadlines .overview-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  color: var(--accent-hover);
+}
+
+.dashboard-deadlines .overview-title h2 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.8px;
+  line-height: 1.25;
+}
+
+.dashboard-deadlines .section-label {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+
+.deadline-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.deadline-overview-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 92px;
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--surface-elevated);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    transform var(--transition),
+    border-color var(--transition),
+    background var(--transition);
+}
+
+.deadline-overview-card:hover {
+  transform: translateY(-2px);
+}
+
+.deadline-overview-card strong {
+  font-size: 25px;
+  font-weight: 750;
+  letter-spacing: -0.8px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.deadline-overview-card span {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+/* Overdue - red */
+
+.deadline-overview-card.overdue {
+  border-color: rgba(239, 95, 95, 0.2);
+  background: rgba(239, 95, 95, 0.07);
+}
+
+.deadline-overview-card.overdue strong {
+  color: #F07878;
+}
+
+.deadline-overview-card.overdue:hover,
+.deadline-overview-card.overdue.active {
+  border-color: rgba(239, 95, 95, 0.55);
+  background: rgba(239, 95, 95, 0.13);
+}
+
+/* Due today - amber */
+
+.deadline-overview-card.due-today {
+  border-color: rgba(240, 177, 76, 0.2);
+  background: rgba(240, 177, 76, 0.07);
+}
+
+.deadline-overview-card.due-today strong {
+  color: #F0B14C;
+}
+
+.deadline-overview-card.due-today:hover,
+.deadline-overview-card.due-today.active {
+  border-color: rgba(240, 177, 76, 0.55);
+  background: rgba(240, 177, 76, 0.13);
+}
+
+/* Upcoming - teal */
+
+.deadline-overview-card.upcoming {
+  border-color: rgba(56, 189, 170, 0.25);
+  background: rgba(56, 189, 170, 0.07);
+}
+
+.deadline-overview-card.upcoming strong {
+  color: #38BDAA;
+}
+
+.deadline-overview-card.upcoming:hover,
+.deadline-overview-card.upcoming.active {
+  border-color: rgba(56, 189, 170, 0.6);
+  background: rgba(56, 189, 170, 0.14);
+}
+
+/* Clear deadline filter */
+
+.clear-deadline-filter {
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+
+.clear-deadline-filter:hover {
+  border-color: var(--accent-border);
+  color: var(--accent-hover);
+}
+
 /* Dashboard statistics */
 
 .dashboard-stats {
@@ -1091,30 +1312,53 @@ input[type="date"] {
 
 .task-edit-fields {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 100px 100px;
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
   align-items: center;
-}
-
-.task-edit-fields input[type="date"],
-.task-edit-fields input[type="time"] {
-  width: 100%;
-  min-width: 0;
-  padding: 0 4px;
 }
 
 .task-edit-fields input {
   width: 100%;
   min-width: 0;
-  height: 38px;
-  padding: 0 11px;
+  height: 42px;
+  padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--input-background);
   color: var(--text-primary);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   transition: border-color var(--transition);
+}
+
+.task-edit-fields select {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--input-background);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color var(--transition);
+  appearance: none;
+}
+
+.task-edit-fields select:hover {
+  border-color: var(--border-light);
+}
+
+.task-edit-fields select:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.task-edit-fields select option {
+  background: var(--surface);
+  color: var(--text-primary);
 }
 
 .task-edit-fields input:hover {
@@ -1574,6 +1818,20 @@ input[type="date"] {
   border-color: var(--accent-border);
 }
 
+/* Calendar day status backgrounds */
+
+.calendar-day.day-overdue:not(.selected) {
+  background: rgba(239, 68, 68, 0.10);
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.calendar-day.day-due-today:not(.selected) {
+  background: rgba(245, 158, 11, 0.10);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+/* Selected day */
+
 .calendar-day.selected {
   border-color: var(--accent);
   background: var(--accent-muted);
@@ -1596,6 +1854,23 @@ input[type="date"] {
 .calendar-day.today .calendar-day-number {
   background: var(--accent);
   color: #11101B;
+}
+
+.calendar-day.day-overdue .calendar-day-number {
+  color: #F87171;
+}
+
+.calendar-day.day-due-today .calendar-day-number {
+  color: #FBBF24;
+}
+
+.calendar-day.day-upcoming:not(.selected) {
+  background: rgba(45, 212, 191, 0.07);
+  border-color: rgba(45, 212, 191, 0.35);
+}
+
+.calendar-day.day-upcoming .calendar-day-number {
+  color: #2DD4BF;
 }
 
 .calendar-day.selected .calendar-day-number {
@@ -1907,6 +2182,147 @@ input[type="date"] {
 .recurring-edit-button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
+}
+
+/* =========================================
+   RECURRING TASK LIST
+========================================= */
+
+.recurring-task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.recurring-task-list .task-item {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  padding: 13px 15px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface-elevated);
+  cursor: default;
+  transition:
+    background 180ms ease,
+    border-color 180ms ease,
+    opacity 180ms ease;
+}
+
+.recurring-task-list .task-item:hover {
+  border-color: var(--border-light);
+  background: var(--surface-hover);
+}
+
+/* Task title and category */
+
+.recurring-task-title {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 12px;
+  min-width: 0;
+}
+
+.recurring-task-title > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1.5;
+}
+
+.recurring-task-title > * {
+  flex-shrink: 0;
+}
+
+.recurring-task-title > span {
+  flex-shrink: 1;
+}
+
+/* Task actions */
+
+.recurring-task-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.recurring-task-actions .recurring-edit-button,
+.recurring-task-actions .recurring-toggle-button {
+  min-height: 32px;
+  padding: 0 11px;
+  font-size: 11px;
+}
+
+.recurring-task-actions .delete-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+/* Paused tasks */
+
+.recurring-task-list .task-item.task-paused {
+  background: var(--surface);
+  opacity: 0.58;
+}
+
+.recurring-task-list .task-item.task-paused:hover {
+  opacity: 0.8;
+}
+
+.recurring-task-list .task-item.task-paused .recurring-task-title > span {
+  color: var(--text-muted);
+}
+
+/* Editing state */
+
+.recurring-task-list .recurring-task-edit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+/* Mobile layout */
+
+@media (max-width: 600px) {
+  .recurring-task-list .task-item {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .recurring-task-title {
+    width: 100%;
+    flex-basis: 100%;
+  }
+
+  .recurring-task-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .recurring-task-list .recurring-task-edit {
+    flex-wrap: wrap;
+  }
+
+  .recurring-task-list .recurring-task-edit input {
+    flex-basis: 100%;
+  }
 }
 
 /* =========================================
@@ -3286,10 +3702,50 @@ input[type="date"] {
   }
 }
 
+.category-icon-picker-wrapper {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.category-icon-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 90px;
+  height: 38px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.category-icon-trigger:hover,
+.category-icon-trigger[aria-expanded="true"] {
+  border-color: var(--accent);
+  background: var(--accent-muted);
+  color: var(--accent-hover);
+}
+
 .category-icon-picker {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 100;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 8px;
+  width: 260px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-elevated);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
 }
 
 .category-icon-option {
@@ -3371,6 +3827,80 @@ input[type="date"] {
   gap: 0;
 }
 
+
+/* =========================================
+   RECURRING TASK - ADD FORM
+========================================= */
+
+.tasks-management-card .task-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 155px auto;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  margin-top: 22px;
+}
+
+.tasks-management-card .task-form input,
+.tasks-management-card .task-form select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--input-background);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  outline: none;
+  transition: border-color 180ms ease;
+}
+
+.tasks-management-card .task-form input:focus,
+.tasks-management-card .task-form select:focus {
+  border-color: var(--accent);
+}
+
+.tasks-management-card .task-form input::placeholder {
+  color: var(--text-muted);
+}
+
+.tasks-management-card .task-form button[type="submit"] {
+  height: 42px;
+  padding: 0 17px;
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  background: var(--accent);
+  color: white;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 180ms ease, transform 180ms ease;
+}
+
+.tasks-management-card .task-form button[type="submit"]:hover {
+  background: var(--accent-hover);
+  transform: translateY(-1px);
+}
+
+@media (max-width: 600px) {
+  .tasks-management-card .task-form {
+    grid-template-columns: minmax(0, 1fr) 125px;
+  }
+
+  .tasks-management-card .task-form input {
+    grid-column: 1 / -1;
+  }
+
+  .tasks-management-card .task-form button[type="submit"] {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+}
 
 /* Editable task category dropdown */
 
@@ -3574,13 +4104,6 @@ input[type="date"] {
   padding-right: 11px;
 }
 
-.tasks-card input[type="time"]::-webkit-calendar-picker-indicator,
-.calendar-selected-card input[type="time"]::-webkit-calendar-picker-indicator {
-  filter: invert(1);
-  opacity: 1;
-  cursor: pointer;
-}
-
 /* Task options menu */
 
 .task-menu {
@@ -3651,4 +4174,347 @@ input[type="date"] {
 
 .task-menu-dropdown .task-menu-delete {
   color: #f87171;
+}
+
+/* =========================================
+   DASHBOARD TASK FORM - SCHEDULING
+========================================= */
+
+.tasks-card .task-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.tasks-card .task-form .task-form-title {
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 13px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--input-background);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.task-form-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.tasks-card .task-form .task-form-controls select {
+  min-width: 0;
+  height: 38px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.tasks-card .task-form .task-schedule-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.task-schedule-toggle:hover,
+.task-schedule-toggle.active {
+  border-color: var(--accent-border);
+  background: var(--accent-muted);
+  color: var(--accent-hover);
+}
+
+.task-schedule-toggle span {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.tasks-card .task-form .task-form-controls button[type="submit"] {
+  height: 38px;
+  padding: 0 16px;
+  white-space: nowrap;
+}
+
+.task-form-scheduling {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-elevated);
+}
+
+.task-form-schedule-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.task-form-schedule-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.task-form-schedule-heading strong {
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.task-form-schedule-heading span {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.task-form-date-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr);
+  gap: 6px;
+}
+
+.task-edit-scheduling .task-form-date-fields input {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--input-background);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 13px;
+  transition: border-color var(--transition);
+}
+
+.task-edit-scheduling .task-form-date-fields input:hover {
+  border-color: var(--border-light);
+}
+
+.task-edit-scheduling .task-form-date-fields input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.tasks-card .task-form .task-form-date-fields input {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--input-background);
+  color: var(--text-primary);
+  font-size: 11px;
+}
+
+@media (max-width: 520px) {
+  .task-form-controls {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .task-form-controls select {
+    grid-column: 1 / -1;
+  }
+
+  .task-form-scheduling {
+    grid-template-columns: 1fr;
+  }
+}
+
+.task-form-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 160px;
+  gap: 8px;
+  width: 100%;
+}
+
+.tasks-card .task-form .task-form-main select {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+@media (max-width: 520px) {
+  .task-form-main {
+    grid-template-columns: minmax(0, 1fr) 125px;
+  }
+}
+
+/* =========================================
+   NATIVE DATE AND TIME PICKER COLORS
+========================================= */
+
+/* Default dark theme */
+:root input[type="date"],
+:root input[type="time"] {
+  color-scheme: dark;
+}
+
+/* Light theme */
+:root[data-theme="light"] input[type="date"],
+:root[data-theme="light"] input[type="time"] {
+  color-scheme: light;
+}
+
+/* Keep native picker icons visible */
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="time"]::-webkit-calendar-picker-indicator {
+  opacity: 1;
+  filter: none;
+  cursor: pointer;
+}
+
+.task-form-submit {
+  display: flex;
+  justify-content: flex-end;
+  width: 100%;
+}
+
+/* Calendar editor: stack task time and deadline */
+.calendar-edit-scheduling {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.calendar-edit-scheduling .task-form-date-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* Calendar Add Task form */
+.calendar-selected-card .calendar-task-form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  width: 100%;
+}
+
+.calendar-task-form .task-form-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(140px, 0.7fr);
+  gap: 8px;
+  width: 100%;
+}
+
+.calendar-task-form .task-form-main input,
+.calendar-task-form .task-form-main select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.calendar-task-form .task-form-controls {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  margin-top: 0;
+}
+
+.calendar-task-form .task-schedule-toggle {
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+
+.calendar-task-form .task-schedule-toggle:hover,
+.calendar-task-form .task-schedule-toggle.active {
+  border-color: var(--accent-border);
+  background: var(--accent-muted);
+  color: var(--accent-hover);
+}
+
+.calendar-task-form .task-form-scheduling {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.calendar-task-form .task-form-submit {
+  width: 100%;
+}
+
+.calendar-task-form .task-form-submit button {
+  min-height: 38px;
+  padding: 0 16px;
+}
+
+.task-deadline-item {
+  color: var(--text-primary);
+}
+
+.task-deadline-item strong {
+  font-weight: 600;
+  color: var(--accent-hover);
+}
+
+.task-deadline-item svg {
+  color: var(--accent-hover);
+}
+
+.task-deadline-item strong {
+  font-weight: 600;
+}
+
+.task-deadline-item.deadline-overdue,
+.task-deadline-item.deadline-overdue strong,
+.task-deadline-item.deadline-overdue svg {
+  color: #F87171;
+}
+
+.task-deadline-item.deadline-today,
+.task-deadline-item.deadline-today strong,
+.task-deadline-item.deadline-today svg {
+  color: #FBBF24;
+}
+
+.task-deadline-item.deadline-upcoming,
+.task-deadline-item.deadline-upcoming strong,
+.task-deadline-item.deadline-upcoming svg {
+  color: #38BDAA;
+}
+
+.overview-mini-stat {
+  font-family: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+button.overview-mini-stat {
+  cursor: pointer;
+}
+
+button.overview-mini-stat:hover,
+button.overview-mini-stat.active {
+  border-color: var(--accent-border);
+  background: var(--accent-muted);
+}
+
+button.overview-mini-stat.active strong,
+button.overview-mini-stat.active svg {
+  color: var(--accent-hover);
 }

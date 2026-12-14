@@ -144,7 +144,9 @@ router.post('/', (req, res) => {
       date,
       category_id,
       scheduled_date,
-      scheduled_time
+      scheduled_time,
+      deadline_date,
+      deadline_time
     } = req.body;
 
     if (
@@ -175,6 +177,28 @@ router.post('/', (req, res) => {
     ) {
       return res.status(400).json({
         error: 'A valid scheduled time is required'
+      })
+    }
+
+    // Validate deadline date
+    if (
+      deadline_date !== undefined &&
+      deadline_date !== null &&
+      !isValidDate(deadline_date)
+    ) {
+      return res.status(400).json({
+        error: 'A valid deadline date is required'
+      })
+    }
+
+    // Validate deadline time
+    if (
+      deadline_time !== undefined &&
+      deadline_time !== null &&
+      !isValidTime(deadline_time)
+    ) {
+      return res.status(400).json({
+        error: 'A valid deadline time is required'
       })
     }
 
@@ -220,16 +244,20 @@ router.post('/', (req, res) => {
           position,
           category_id,
           scheduled_date,
-          scheduled_time
+          scheduled_time,
+          deadline_date,
+          deadline_time
         )
-        VALUES (?, ?, 0, ?, ?, ?, ?)
+        VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?)
       `).run(
         title.trim(),
         date,
         nextPosition,
         category_id ?? null,
         scheduled_date ?? null,
-        scheduled_time ?? null
+        scheduled_time ?? null,
+        deadline_date ?? null,
+        deadline_time ?? null
       );
 
       return db.prepare(`
@@ -249,18 +277,18 @@ router.post('/', (req, res) => {
 });
 
 
-// GET task summaries for a calendar date range
+// GET task and deadline summaries for a calendar date range
 router.get('/calendar', (req, res) => {
   try {
-    const { start, end } = req.query;
+    const { start, end } = req.query
 
     if (!start || !end) {
       return res.status(400).json({
         error: 'Start and end dates are required'
-      });
+      })
     }
 
-    const tasks = db.prepare(`
+    const taskSummaries = db.prepare(`
       SELECT
         task_date,
         COUNT(*) AS total_tasks,
@@ -268,15 +296,100 @@ router.get('/calendar', (req, res) => {
       FROM daily_tasks
       WHERE task_date >= ? AND task_date <= ?
       GROUP BY task_date
-      ORDER BY task_date ASC
-    `).all(start, end);
+    `).all(start, end)
 
-    res.json(tasks);
+    const deadlineTasks = db.prepare(`
+      SELECT
+        deadline_date,
+        deadline_time
+      FROM daily_tasks
+      WHERE deadline_date >= ?
+        AND deadline_date <= ?
+        AND completed = 0
+    `).all(start, end)
+
+    const today = getToday()
+    const now = new Date()
+    const currentTime = [
+      String(now.getHours()).padStart(2, '0'),
+      String(now.getMinutes()).padStart(2, '0')
+    ].join(':')
+
+    const todayDate = new Date(`${today}T00:00:00`)
+    const upcomingEndDate = new Date(todayDate)
+    upcomingEndDate.setDate(upcomingEndDate.getDate() + 7)
+
+    const upcomingEnd = [
+      upcomingEndDate.getFullYear(),
+      String(upcomingEndDate.getMonth() + 1).padStart(2, '0'),
+      String(upcomingEndDate.getDate()).padStart(2, '0')
+    ].join('-')
+
+    const calendarMap = new Map()
+
+    taskSummaries.forEach((summary) => {
+      calendarMap.set(summary.task_date, {
+        task_date: summary.task_date,
+        total_tasks: summary.total_tasks,
+        completed_tasks: summary.completed_tasks,
+        deadline_count: 0,
+        deadline_status: null
+      })
+    })
+
+    const priority = {
+      upcoming: 1,
+      today: 2,
+      overdue: 3
+    }
+
+    deadlineTasks.forEach((task) => {
+      const deadlineDate = task.deadline_date
+      let status = null
+
+      if (deadlineDate < today) {
+        status = 'overdue'
+      } else if (deadlineDate === today) {
+        status =
+          task.deadline_time && task.deadline_time < currentTime
+            ? 'overdue'
+            : 'today'
+      } else if (deadlineDate <= upcomingEnd) {
+        status = 'upcoming'
+      }
+
+      if (!status) return
+
+      const summary = calendarMap.get(deadlineDate) || {
+        task_date: deadlineDate,
+        total_tasks: 0,
+        completed_tasks: 0,
+        deadline_count: 0,
+        deadline_status: null
+      }
+
+      summary.deadline_count += 1
+
+      if (
+        !summary.deadline_status ||
+        priority[status] > priority[summary.deadline_status]
+      ) {
+        summary.deadline_status = status
+      }
+
+      calendarMap.set(deadlineDate, summary)
+    })
+
+    const calendarData = Array.from(calendarMap.values()).sort(
+    (a, b) => a.task_date.localeCompare(b.task_date)
+    )
+
+    res.json(calendarData)
 
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: error.message })
   }
-});
+})
 
 
 // PUT reordered daily tasks
@@ -499,7 +612,9 @@ router.patch('/:id', (req, res) => {
       title,
       category_id,
       scheduled_date,
-      scheduled_time
+      scheduled_time,
+      deadline_date,
+      deadline_time
     } = req.body;
 
     const taskId = req.params.id;
@@ -509,6 +624,8 @@ router.patch('/:id', (req, res) => {
     const hasCategory = category_id !== undefined;
     const hasScheduledDate = scheduled_date !== undefined;
     const hasScheduledTime = scheduled_time !== undefined;
+    const hasDeadlineDate = deadline_date !== undefined;
+    const hasDeadlineTime = deadline_time !== undefined;
 
     // Make sure at least one supported field was provided.
     if (
@@ -516,7 +633,9 @@ router.patch('/:id', (req, res) => {
       !hasTitle &&
       !hasCategory &&
       !hasScheduledDate &&
-      !hasScheduledTime
+      !hasScheduledTime &&
+      !hasDeadlineDate &&
+      !hasDeadlineTime
     ) {
       return res.status(400).json({
         error: 'At least one task field is required'
@@ -584,6 +703,28 @@ router.patch('/:id', (req, res) => {
       });
     }
 
+    // Validate deadline date.
+    if (
+    hasDeadlineDate &&
+    deadline_date !== null &&
+    !isValidDate(deadline_date)
+    ) {
+    return res.status(400).json({
+        error: 'A valid deadline date is required'
+    });
+    }
+
+    // Validate deadline time.
+    if (
+    hasDeadlineTime &&
+    deadline_time !== null &&
+    !isValidTime(deadline_time)
+    ) {
+    return res.status(400).json({
+        error: 'A valid deadline time is required'
+    });
+    }
+
     const updateTask = db.transaction(() => {
       const existingTask = db.prepare(`
         SELECT *
@@ -621,6 +762,16 @@ router.patch('/:id', (req, res) => {
       if (hasScheduledTime) {
         updates.push('scheduled_time = ?');
         values.push(scheduled_time);
+      }
+
+      if (hasDeadlineDate) {
+        updates.push('deadline_date = ?');
+        values.push(deadline_date);
+      }
+
+      if (hasDeadlineTime) {
+        updates.push('deadline_time = ?');
+        values.push(deadline_time);
       }
 
       db.prepare(`

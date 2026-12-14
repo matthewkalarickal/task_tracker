@@ -24,6 +24,8 @@ import {
   HeartPulse,
   Wallet,
   House,
+  CircleHelp,
+  ChevronDown,
 } from 'lucide-react'
 import './App.css'
 
@@ -42,6 +44,44 @@ function formatDate(date) {
   const day = String(date.getDate()).padStart(2, '0')
 
   return `${year}-${month}-${day}`
+}
+
+function getDeadlineStatus(task) {
+  if (task.completed || !task.deadline_date) {
+    return null
+  }
+
+  const today = getToday()
+
+  const deadlineDate = task.deadline_date
+  const deadlineTime = task.deadline_time
+
+  if (deadlineDate < today) {
+    return 'overdue'
+  }
+
+  if (deadlineDate === today) {
+    if (deadlineTime) {
+      const now = new Date()
+      const [hours, minutes] = deadlineTime.split(':').map(Number)
+
+      const deadline = new Date()
+      deadline.setHours(hours, minutes, 0, 0)
+
+      return now > deadline ? 'overdue' : 'today'
+    }
+
+    return 'today'
+  }
+
+  const todayDate = new Date(`${today}T00:00:00`)
+  const dueDate = new Date(`${deadlineDate}T00:00:00`)
+
+  const daysUntilDeadline = Math.round(
+    (dueDate - todayDate) / (1000 * 60 * 60 * 24)
+  )
+
+  return daysUntilDeadline <= 7 ? 'upcoming' : null
 }
 
 function getWeekStart(date, firstDayOfWeek = 'monday') {
@@ -97,6 +137,26 @@ function CategoryIcon({ name, size = 16, ...props }) {
 
 function TaskCategory({ categoryId, categories, onChange }) {
   const [isOpen, setIsOpen] = useState(false)
+  const menuRef = useRef(null)
+
+  useEffect(() => {
+    if (!isOpen) return
+
+    function handleClickOutside(event) {
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(event.target)
+      ) {
+        setIsOpen(false)
+      }
+    }
+
+    document.addEventListener('pointerdown', handleClickOutside, true)
+
+    return () => {
+      document.removeEventListener('pointerdown', handleClickOutside, true)
+    }
+  }, [isOpen])
 
   const category = categories.find(
     (item) => item.id === categoryId
@@ -108,7 +168,7 @@ function TaskCategory({ categoryId, categories, onChange }) {
   }
 
   return (
-    <div className="task-category-wrapper">
+    <div className="task-category-wrapper" ref={menuRef}>
       <button
         type="button"
         className="task-category-indicator"
@@ -125,9 +185,7 @@ function TaskCategory({ categoryId, categories, onChange }) {
             size={15}
             style={{ color: category.color }}
           />
-        ) : (
-          <Folder size={15} />
-        )}
+        ) : null}
       </button>
 
       {isOpen && (
@@ -168,7 +226,32 @@ function TaskCategory({ categoryId, categories, onChange }) {
   )
 }
 
+
 function CategoryIconPicker({ value, onChange }) {
+  
+  const [isOpen, setIsOpen] = useState(false)
+  const menuRef = useRef(null)
+  const pickerRef = useRef(null)
+
+  useEffect(() => {
+    if (!isOpen) return
+
+    function handleClickOutside(event) {
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(event.target)
+      ) {
+        setIsOpen(false)
+      }
+    }
+
+    document.addEventListener('pointerdown', handleClickOutside)
+
+    return () => {
+      document.removeEventListener('pointerdown', handleClickOutside)
+    }
+  }, [isOpen])
+
   const iconOptions = [
     ['folder', 'Folder'],
     ['brain', 'Brain'],
@@ -184,25 +267,64 @@ function CategoryIconPicker({ value, onChange }) {
     ['house', 'Personal'],
   ]
 
+  useEffect(() => {
+    if (!isOpen) return
+
+    function handleClickOutside(event) {
+
+      if (
+        pickerRef.current &&
+        !pickerRef.current.contains(event.target)
+      ) {
+        
+        setIsOpen(false)
+      }
+    }
+
+    document.addEventListener('click', handleClickOutside, true)
+
+    return () => {
+      document.removeEventListener('click', handleClickOutside, true)
+    }
+  }, [isOpen])
+
   return (
-    <div className="category-icon-picker">
-      {iconOptions.map(([icon, label]) => (
-        <button
-          key={icon}
-          type="button"
-          className={`category-icon-option ${
-            value === icon ? 'selected' : ''
-          }`}
-          onClick={() => onChange(icon)}
-        >
-          <CategoryIcon name={icon} size={17} />
-          <span>{label}</span>
-        </button>
-      ))}
+    <div className="category-icon-picker-wrapper" ref={pickerRef}>
+      <button
+        type="button"
+        className="category-icon-trigger"
+        onClick={() => setIsOpen((previous) => !previous)}
+        aria-label="Choose category icon"
+        aria-expanded={isOpen}
+      >
+        <CategoryIcon name={value || 'folder'} size={18} />
+        <span>Icon</span>
+        <ChevronDown size={14} />
+      </button>
+
+      {isOpen && (
+        <div className="category-icon-picker">
+          {iconOptions.map(([icon, label]) => (
+            <button
+              key={icon}
+              type="button"
+              className={`category-icon-option ${
+                value === icon ? 'selected' : ''
+              }`}
+              onClick={() => {
+                onChange(icon)
+                setIsOpen(false)
+              }}
+            >
+              <CategoryIcon name={icon} size={17} />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
-
 
 function App() {
   const [tasks, setTasks] = useState([])
@@ -219,20 +341,31 @@ function App() {
   const [newTask, setNewTask] = useState('')
   const [editingTaskId, setEditingTaskId] = useState(null)
   const [editedTaskTitle, setEditedTaskTitle] = useState('')
+  const [editedTaskCategoryId, setEditedTaskCategoryId] = useState('')
   const [editedTaskScheduledDate, setEditedTaskScheduledDate] = useState('')
   const [editedTaskScheduledTime, setEditedTaskScheduledTime] = useState('')
+  const [editedTaskDeadlineDate, setEditedTaskDeadlineDate] = useState('')
+  const [editedTaskDeadlineTime, setEditedTaskDeadlineTime] = useState('')
   const [newDefaultTask, setNewDefaultTask] = useState('')
   const [editingDefaultTaskId, setEditingDefaultTaskId] = useState(null)
   const [editedDefaultTaskTitle, setEditedDefaultTaskTitle] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
+  const [deadlineFilter, setDeadlineFilter] = useState('all')
+
   const [newTaskCategoryId, setNewTaskCategoryId] = useState('')
   const [newTaskScheduledDate, setNewTaskScheduledDate] = useState('')
   const [newTaskScheduledTime, setNewTaskScheduledTime] = useState('')
+  const [newTaskDeadlineDate, setNewTaskDeadlineDate] = useState('')
+  const [newTaskDeadlineTime, setNewTaskDeadlineTime] = useState('')
+  const [showTaskScheduling, setShowTaskScheduling] = useState(false)
   const [newCalendarTaskCategoryId, setNewCalendarTaskCategoryId] = useState('')
   const [newCalendarTaskScheduledDate, setNewCalendarTaskScheduledDate] = useState('')
   const [newCalendarTaskScheduledTime, setNewCalendarTaskScheduledTime] = useState('')
+  const [newCalendarTaskDeadlineDate, setNewCalendarTaskDeadlineDate] = useState('')
+  const [newCalendarTaskDeadlineTime, setNewCalendarTaskDeadlineTime] = useState('')
+  const [showCalendarTaskScheduling, setShowCalendarTaskScheduling] = useState(false)
   const [newDefaultTaskCategoryId, setNewDefaultTaskCategoryId] = useState('')
 
   const [taskFilter, setTaskFilter] = useState('all')
@@ -286,12 +419,22 @@ function App() {
   })
 
   const filteredTasks = tasks.filter((task) => {
-    if (taskFilter === 'completed') {
-      return Boolean(task.completed)
+    // Existing completion filter
+    if (taskFilter === 'completed' && !task.completed) {
+      return false
     }
 
-    if (taskFilter === 'remaining') {
-      return !task.completed
+    if (taskFilter === 'remaining' && task.completed) {
+      return false
+    }
+
+    // Deadline filters
+    if (deadlineFilter !== 'all') {
+      const status = getDeadlineStatus(task)
+
+      if (status !== deadlineFilter) {
+        return false
+      }
     }
 
     return true
@@ -698,6 +841,23 @@ function App() {
     }
   }, [activePage, selectedDate])
 
+  useEffect(() => {
+    const handleOutsideClick = (event) => {
+      document.querySelectorAll('.task-menu[open]').forEach((menu) => {
+        if (!menu.contains(event.target)) {
+          menu.removeAttribute('open')
+        }
+      })
+    }
+
+    document.addEventListener('pointerdown', handleOutsideClick)
+
+    return () => {
+      document.removeEventListener('pointerdown', handleOutsideClick)
+    }
+  }, [])
+
+
   // Apply and save appearance preferences
   useEffect(() => {
     localStorage.setItem('theme', theme)
@@ -753,6 +913,8 @@ function App() {
             : null,
           scheduled_date: newTaskScheduledDate || null,
           scheduled_time: newTaskScheduledTime || null,
+          deadline_date: newTaskDeadlineDate || null,
+          deadline_time: newTaskDeadlineTime || null,
         }),
       })
 
@@ -768,6 +930,8 @@ function App() {
       setNewTaskCategoryId('')
       setNewTaskScheduledDate('')
       setNewTaskScheduledTime('')
+      setNewTaskDeadlineDate('')
+      setNewTaskDeadlineTime('')
     } catch (err) {
       setError(err.message)
     }
@@ -1504,6 +1668,8 @@ async function addPastBook(event) {
             : null,
           scheduled_date: newCalendarTaskScheduledDate || null,
           scheduled_time: newCalendarTaskScheduledTime || null,
+          deadline_date: newCalendarTaskDeadlineDate || null,
+          deadline_time: newCalendarTaskDeadlineTime || null,
         }),
       })
 
@@ -1524,6 +1690,9 @@ async function addPastBook(event) {
       setNewCalendarTaskCategoryId('')
       setNewCalendarTaskScheduledDate('')
       setNewCalendarTaskScheduledTime('')
+      setNewCalendarTaskDeadlineDate('')
+      setNewCalendarTaskDeadlineTime('')
+      setShowCalendarTaskScheduling(false)
 
       await fetchCalendarData()
     } catch (err) {
@@ -1537,14 +1706,9 @@ async function addPastBook(event) {
     setEditedTaskTitle(task.title)
     setEditedTaskScheduledDate(task.scheduled_date || '')
     setEditedTaskScheduledTime(task.scheduled_time || '')
-  }
-
-  // Start editing a dashboard task
-  function startEditingTask(task) {
-    setEditingTaskId(task.id)
-    setEditedTaskTitle(task.title)
-    setEditedTaskScheduledDate(task.scheduled_date || '')
-    setEditedTaskScheduledTime(task.scheduled_time || '')
+    setEditedTaskDeadlineDate(task.deadline_date || '')
+    setEditedTaskDeadlineTime(task.deadline_time || '')
+    setEditedTaskCategoryId(task.category_id || '')
   }
 
   // Save an edited calendar task
@@ -1566,6 +1730,11 @@ async function addPastBook(event) {
           title: editedTaskTitle,
           scheduled_date: editedTaskScheduledDate || null,
           scheduled_time: editedTaskScheduledTime || null,
+          deadline_date: editedTaskDeadlineDate || null,
+          deadline_time: editedTaskDeadlineTime || null,
+          category_id: editedTaskCategoryId === ''
+            ? null
+            : Number(editedTaskCategoryId),
         }),
       })
 
@@ -1593,11 +1762,24 @@ async function addPastBook(event) {
       setEditedTaskTitle('')
       setEditedTaskScheduledDate('')
       setEditedTaskScheduledTime('')
+      setEditedTaskDeadlineDate('')
+      setEditedTaskDeadlineTime('')
+      setEditedTaskCategoryId('')
 
       await fetchCalendarData()
     } catch (err) {
       setError(err.message)
     }
+  }
+
+  function startEditingTask(task) {
+    setEditingTaskId(task.id)
+    setEditedTaskTitle(task.title)
+    setEditedTaskScheduledDate(task.scheduled_date || '')
+    setEditedTaskScheduledTime(task.scheduled_time || '')
+    setEditedTaskDeadlineDate(task.deadline_date || '')
+    setEditedTaskDeadlineTime(task.deadline_time || '')
+    setEditedTaskCategoryId(task.category_id || '')
   }
 
   // Save an edited dashboard task
@@ -1619,6 +1801,11 @@ async function addPastBook(event) {
           title: editedTaskTitle,
           scheduled_date: editedTaskScheduledDate || null,
           scheduled_time: editedTaskScheduledTime || null,
+          deadline_date: editedTaskDeadlineDate || null,
+          deadline_time: editedTaskDeadlineTime || null,
+          category_id: editedTaskCategoryId === ''
+            ? null
+            : Number(editedTaskCategoryId),
         }),
       })
 
@@ -1638,6 +1825,9 @@ async function addPastBook(event) {
       setEditedTaskTitle('')
       setEditedTaskScheduledDate('')
       setEditedTaskScheduledTime('')
+      setEditedTaskDeadlineDate('')
+      setEditedTaskDeadlineTime('')
+      setEditedTaskCategoryId('')
     } catch (err) {
       setError(err.message)
     }
@@ -1896,7 +2086,22 @@ async function addPastBook(event) {
     }
   })()
 
+  const deadlineCounts = tasks.reduce(
+    (counts, task) => {
+      const status = getDeadlineStatus(task)
 
+      if (status) {
+        counts[status] += 1
+      }
+
+      return counts
+    },
+    {
+      overdue: 0,
+      today: 0,
+      upcoming: 0
+    }
+  )
 
   const completionPercentage = totalTasks === 0
     ? 0
@@ -2031,44 +2236,96 @@ async function addPastBook(event) {
                 </div>
 
                 <form className="task-form" onSubmit={addTask}>
-                  <input
-                    type="text"
-                    value={newTask}
-                    onChange={(event) => setNewTask(event.target.value)}
-                    placeholder="What needs to get done?"
-                  />
+                  <div className="task-form-main">
+                    <input
+                      className="task-form-title"
+                      type="text"
+                      value={newTask}
+                      onChange={(event) => setNewTask(event.target.value)}
+                      placeholder="What needs to get done?"
+                    />
 
-                  <select
-                    value={newTaskCategoryId}
-                    onChange={(event) => setNewTaskCategoryId(event.target.value)}
-                    aria-label="Task category"
-                  >
-                    <option value="">Uncategorized</option>
-                    {categories.map((category) => (
-                      <option key={category.id} value={category.id}>
-                        {category.name}
-                      </option>
-                    ))}
-                  </select>
+                    <select
+                      value={newTaskCategoryId}
+                      onChange={(event) => setNewTaskCategoryId(event.target.value)}
+                      aria-label="Task category"
+                    >
+                      <option value="">Uncategorized</option>
+                      {categories.map((category) => (
+                        <option key={category.id} value={category.id}>
+                          {category.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-                  <input
-                    type="date"
-                    value={newTaskScheduledDate}
-                    onChange={(event) => setNewTaskScheduledDate(event.target.value)}
-                    aria-label="Scheduled date (optional)"
-                    title="Scheduled date (optional)"
-                  />
+                  <div className="task-form-controls">
+                    <button
+                      type="button"
+                      className={`task-schedule-toggle ${showTaskScheduling ? 'active' : ''}`}
+                      onClick={() => setShowTaskScheduling((current) => !current)}
+                    >
+                      <span>{showTaskScheduling ? '−' : '+'}</span>
+                      Schedule
+                    </button>
+                  </div>
 
-                  <input
-                    type="time"
-                    value={newTaskScheduledTime}
-                    onChange={(event) => setNewTaskScheduledTime(event.target.value)}
-                    aria-label="Scheduled time (optional)"
-                    title="Scheduled time (optional)"
-                  />
+                  {showTaskScheduling && (
+                    <div className="task-form-scheduling">
+                      <div className="task-form-schedule-group">
+                        <div className="task-form-schedule-heading">
+                          <strong>Task time</strong>
+                          <span>When you plan to work on it</span>
+                        </div>
 
-                  <button type="submit">Add Task</button>
+                        <div className="task-form-date-fields">
+                          <input
+                            type="date"
+                            value={newTaskScheduledDate}
+                            onChange={(event) => setNewTaskScheduledDate(event.target.value)}
+                            aria-label="Scheduled date"
+                          />
+
+                          <input
+                            type="time"
+                            value={newTaskScheduledTime}
+                            onChange={(event) => setNewTaskScheduledTime(event.target.value)}
+                            aria-label="Scheduled time"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="task-form-schedule-group">
+                        <div className="task-form-schedule-heading">
+                          <strong>Deadline</strong>
+                          <span>When it needs to be completed</span>
+                        </div>
+
+                        <div className="task-form-date-fields">
+                          <input
+                            type="date"
+                            value={newTaskDeadlineDate}
+                            onChange={(event) => setNewTaskDeadlineDate(event.target.value)}
+                            aria-label="Deadline date"
+                          />
+
+                          <input
+                            type="time"
+                            value={newTaskDeadlineTime}
+                            onChange={(event) => setNewTaskDeadlineTime(event.target.value)}
+                            aria-label="Deadline time"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="task-form-submit">
+                    <button type="submit">Add Task</button>
+                  </div>
+
                 </form>
+
 
                 {loading ? (
                   <p className="empty-message">Loading your tasks...</p>
@@ -2127,7 +2384,7 @@ async function addPastBook(event) {
                         onClick={(event) => {
                           if (
                             editingTaskId === task.id ||
-                            event.target.closest('button, input')
+                            event.target.closest('button, input, select')
                           ) {
                             return
                           }
@@ -2198,7 +2455,10 @@ async function addPastBook(event) {
                                 />
                               </div>
 
-                              {(task.scheduled_date || task.scheduled_time) && (
+                              {(task.scheduled_date ||
+                                task.scheduled_time ||
+                                task.deadline_date ||
+                                task.deadline_time) && (
                                 <div className="task-schedule">
                                   {task.scheduled_date && (
                                     <span className="task-schedule-item">
@@ -2219,6 +2479,42 @@ async function addPastBook(event) {
                                       )}
                                     </span>
                                   )}
+
+                                  {(task.deadline_date || task.deadline_time) && (() => {
+                                    const deadlineStatus = getDeadlineStatus(task)
+
+                                    return (
+                                      <span
+                                        className={`task-schedule-item task-deadline-item ${
+                                          deadlineStatus ? `deadline-${deadlineStatus}` : ''
+                                        }`}
+                                      >
+                                        <CalendarDays size={14} />
+
+                                        <strong>
+                                          {deadlineStatus === 'overdue'
+                                            ? 'Overdue'
+                                            : deadlineStatus === 'today'
+                                              ? 'Due today'
+                                              : deadlineStatus === 'upcoming'
+                                                ? 'Upcoming'
+                                                : 'Due'}
+                                        </strong>
+
+                                        {task.deadline_date &&
+                                          new Date(`${task.deadline_date}T00:00:00`).toLocaleDateString(
+                                            'en-US',
+                                            { month: 'short', day: 'numeric' }
+                                          )}
+
+                                        {task.deadline_time &&
+                                          ` · ${new Date(`2000-01-01T${task.deadline_time}`).toLocaleTimeString(
+                                            'en-US',
+                                            { hour: 'numeric', minute: '2-digit' }
+                                          )}`}
+                                      </span>
+                                    )
+                                  })()}
                                 </div>
                               )}
                             </div>
@@ -2278,6 +2574,8 @@ async function addPastBook(event) {
 
                           {editingTaskId === task.id && (
                             <div className="task-edit-panel">
+
+                              {/* Task title */}
                               <div className="task-edit-fields">
                                 <input
                                   type="text"
@@ -2294,31 +2592,101 @@ async function addPastBook(event) {
                                     if (event.key === 'Escape') {
                                       setEditingTaskId(null)
                                       setEditedTaskTitle('')
+                                      setEditedTaskCategoryId('')
                                       setEditedTaskScheduledDate('')
                                       setEditedTaskScheduledTime('')
+                                      setEditedTaskDeadlineDate('')
+                                      setEditedTaskDeadlineTime('')
                                     }
                                   }}
                                   autoFocus
                                   placeholder="Task title"
                                 />
-
-                                <input
-                                  type="date"
-                                  value={editedTaskScheduledDate}
-                                  onChange={(event) =>
-                                    setEditedTaskScheduledDate(event.target.value)
-                                  }
-                                />
-
-                                <input
-                                  type="time"
-                                  value={editedTaskScheduledTime}
-                                  onChange={(event) =>
-                                    setEditedTaskScheduledTime(event.target.value)
-                                  }
-                                />
                               </div>
 
+                              {/* Task category */}
+                              <div className="task-edit-fields">
+                                <label htmlFor={`edit-category-${task.id}`}>Category</label>
+
+                                <select
+                                  id={`edit-category-${task.id}`}
+                                  value={editedTaskCategoryId}
+                                  onChange={(event) =>
+                                    setEditedTaskCategoryId(event.target.value)
+                                  }
+                                >
+                                  <option value="">Uncategorized</option>
+
+                                  {categories.map((category) => (
+                                    <option key={category.id} value={category.id}>
+                                      {category.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              {/* Scheduling and deadline fields */}
+                              <div className="task-form-scheduling task-edit-scheduling">
+
+                                {/* Task time */}
+                                <div className="task-form-schedule-group">
+                                  <div className="task-form-schedule-heading">
+                                    <strong>Task time</strong>
+                                    <span>When you plan to work on it</span>
+                                  </div>
+
+                                  <div className="task-form-date-fields">
+                                    <input
+                                      type="date"
+                                      value={editedTaskScheduledDate}
+                                      onChange={(event) =>
+                                        setEditedTaskScheduledDate(event.target.value)
+                                      }
+                                      aria-label="Scheduled date"
+                                    />
+
+                                    <input
+                                      type="time"
+                                      value={editedTaskScheduledTime}
+                                      onChange={(event) =>
+                                        setEditedTaskScheduledTime(event.target.value)
+                                      }
+                                      aria-label="Scheduled time"
+                                    />
+                                  </div>
+                                </div>
+
+                                {/* Deadline */}
+                                <div className="task-form-schedule-group">
+                                  <div className="task-form-schedule-heading">
+                                    <strong>Deadline</strong>
+                                    <span>When it needs to be completed</span>
+                                  </div>
+
+                                  <div className="task-form-date-fields">
+                                    <input
+                                      type="date"
+                                      value={editedTaskDeadlineDate}
+                                      onChange={(event) =>
+                                        setEditedTaskDeadlineDate(event.target.value)
+                                      }
+                                      aria-label="Deadline date"
+                                    />
+
+                                    <input
+                                      type="time"
+                                      value={editedTaskDeadlineTime}
+                                      onChange={(event) =>
+                                        setEditedTaskDeadlineTime(event.target.value)
+                                      }
+                                      aria-label="Deadline time"
+                                    />
+                                  </div>
+                                </div>
+
+                              </div>
+
+                              {/* Actions */}
                               <div className="task-edit-actions">
                                 <button
                                   type="button"
@@ -2332,13 +2700,17 @@ async function addPastBook(event) {
                                   onClick={() => {
                                     setEditingTaskId(null)
                                     setEditedTaskTitle('')
+                                    setEditedTaskCategoryId('')
                                     setEditedTaskScheduledDate('')
                                     setEditedTaskScheduledTime('')
+                                    setEditedTaskDeadlineDate('')
+                                    setEditedTaskDeadlineTime('')
                                   }}
                                 >
                                   Cancel
                                 </button>
                               </div>
+
                             </div>
                           )}
                         </>
@@ -2412,67 +2784,122 @@ async function addPastBook(event) {
 
                   <span>{completionPercentage}% complete</span>
                 </div>
+
+                
+                <div className="overview-mini-stats">
+                  <button
+                    type="button"
+                    className={`overview-mini-stat ${taskFilter === 'completed' ? 'active' : ''}`}
+                    onClick={() =>
+                      setTaskFilter(taskFilter === 'completed' ? 'all' : 'completed')
+                    }
+                    aria-pressed={taskFilter === 'completed'}
+                  >
+                    <CheckCircle2 size={17} />
+                    <strong>{completedTasks}</strong>
+                    <span>Completed</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`overview-mini-stat ${taskFilter === 'remaining' ? 'active' : ''}`}
+                    onClick={() =>
+                      setTaskFilter(taskFilter === 'remaining' ? 'all' : 'remaining')
+                    }
+                    aria-pressed={taskFilter === 'remaining'}
+                  >
+                    <Clock3 size={17} />
+                    <strong>{remainingTasks}</strong>
+                    <span>Remaining</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`overview-mini-stat ${taskFilter === 'all' ? 'active' : ''}`}
+                    onClick={() => setTaskFilter('all')}
+                    aria-pressed={taskFilter === 'all'}
+                  >
+                    <ListChecks size={17} />
+                    <strong>{totalTasks}</strong>
+                    <span>Total tasks</span>
+                  </button>
+                </div>
+
               </section>
 
-              <section className="dashboard-stats">
-                <button
-                  type="button"
-                  className={`dashboard-stat-card ${
-                    taskFilter === 'completed' ? 'stat-active' : ''
-                  }`}
-                  onClick={() =>
-                    setTaskFilter(
-                      taskFilter === 'completed' ? 'all' : 'completed'
-                    )
-                  }
-                  aria-pressed={taskFilter === 'completed'}
-                >
-                  <div className="stat-icon completed-stat-icon">
-                    <CheckCircle2 size={19} />
-                  </div>
+              <section className="dashboard-deadlines">
+                <div className="section-header">
                   <div>
-                    <p>Completed</p>
-                    <h3>{completedTasks}</h3>
-                  </div>
-                </button>
+                    <div className="overview-title">
+                      <Clock3 size={16} />
+                      <p className="section-label">DEADLINE OVERVIEW</p>
+                    </div>
 
-                <button
-                  type="button"
-                  className={`dashboard-stat-card ${
-                    taskFilter === 'remaining' ? 'stat-active' : ''
-                  }`}
-                  onClick={() =>
-                    setTaskFilter(
-                      taskFilter === 'remaining' ? 'all' : 'remaining'
-                    )
-                  }
-                  aria-pressed={taskFilter === 'remaining'}
-                >
-                  <div className="stat-icon remaining-stat-icon">
-                    <Clock3 size={19} />
+                    <h2>Stay on track</h2>
                   </div>
-                  <div>
-                    <p>Remaining</p>
-                    <h3>{remainingTasks}</h3>
-                  </div>
-                </button>
 
-                <button
-                  type="button"
-                  className={`dashboard-stat-card ${
-                    taskFilter === 'all' ? 'stat-active' : ''
-                  }`}
-                  onClick={() => setTaskFilter('all')}
-                  aria-pressed={taskFilter === 'all'}
-                >
-                  <div className="stat-icon total-stat-icon">
-                    <ListChecks size={19} />
-                  </div>
-                  <div>
-                    <p>Total tasks</p>
-                    <h3>{totalTasks}</h3>
-                  </div>
-                </button>
+                  {deadlineFilter !== 'all' && (
+                    <button
+                      type="button"
+                      className="clear-deadline-filter"
+                      onClick={() => setDeadlineFilter('all')}
+                    >
+                      Clear filter
+                    </button>
+                  )}
+                </div>
+
+
+
+                <div className="deadline-overview-grid">
+                  <button
+                    type="button"
+                    className={`deadline-overview-card overdue ${
+                      deadlineFilter === 'overdue' ? 'active' : ''
+                    }`}
+                    onClick={() =>
+                      setDeadlineFilter(
+                        deadlineFilter === 'overdue' ? 'all' : 'overdue'
+                      )
+                    }
+                    aria-pressed={deadlineFilter === 'overdue'}
+                  >
+                    <strong>{deadlineCounts.overdue}</strong>
+                    <span>Overdue</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`deadline-overview-card due-today ${
+                      deadlineFilter === 'today' ? 'active' : ''
+                    }`}
+                    onClick={() =>
+                      setDeadlineFilter(
+                        deadlineFilter === 'today' ? 'all' : 'today'
+                      )
+                    }
+                    aria-pressed={deadlineFilter === 'today'}
+                  >
+                    <strong>{deadlineCounts.today}</strong>
+                    <span>Due today</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`deadline-overview-card upcoming ${
+                      deadlineFilter === 'upcoming' ? 'active' : ''
+                    }`}
+                    onClick={() =>
+                      setDeadlineFilter(
+                        deadlineFilter === 'upcoming' ? 'all' : 'upcoming'
+                      )
+                    }
+                    aria-pressed={deadlineFilter === 'upcoming'}
+                  >
+                    <strong>{deadlineCounts.upcoming}</strong>
+                    <span>Next 7 days</span>
+                  </button>
+                </div>
               </section>
 
             </aside>
@@ -2575,12 +3002,25 @@ async function addPastBook(event) {
                     const summary = calendarDataMap[dateString]
                     const isSelected = dateString === selectedDate
                     const isToday = dateString === getToday()
+                    const deadlineStatus = summary?.deadline_status || null
+
+                    const dayStatus = summary
+                      ? summary.deadline_status === 'overdue'
+                        ? 'overdue'
+                        : summary.deadline_status === 'today'
+                          ? 'due-today'
+                          : summary.deadline_status === 'upcoming'
+                            ? 'upcoming'
+                            : ''
+                      : ''
 
                     return (
                       <button
                         className={`calendar-day ${
                           isSelected ? 'selected' : ''
-                        } ${isToday ? 'today' : ''}`}
+                        } ${isToday ? 'today' : ''} ${
+                          dayStatus ? `day-${dayStatus}` : ''
+                        }`}
                         key={dateString}
                         onClick={() => selectCalendarDate(date)}
                       >
@@ -2693,46 +3133,116 @@ async function addPastBook(event) {
             </div>
 
             {/* Add task form */}
-            <form className="task-form" onSubmit={addCalendarTask}>
-              <input
-                type="text"
-                value={newCalendarTask}
-                onChange={(event) => setNewCalendarTask(event.target.value)}
-                placeholder="Add a task for this day..."
-              />
+            <form className="task-form calendar-task-form" onSubmit={addCalendarTask}>
+              {/* Task title and category */}
+              <div className="task-form-main">
+                <input
+                  className="task-form-title"
+                  type="text"
+                  value={newCalendarTask}
+                  onChange={(event) => setNewCalendarTask(event.target.value)}
+                  placeholder="Add a task for this day..."
+                />
 
-              <select
-                value={newCalendarTaskCategoryId}
-                onChange={(event) =>
-                  setNewCalendarTaskCategoryId(event.target.value)
-                }
-                aria-label="Task category"
-              >
-                <option value="">Uncategorized</option>
-                {categories.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-              </select>
+                <select
+                  value={newCalendarTaskCategoryId}
+                  onChange={(event) =>
+                    setNewCalendarTaskCategoryId(event.target.value)
+                  }
+                  aria-label="Task category"
+                >
+                  <option value="">Uncategorized</option>
+                  {categories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-              <input
-                type="date"
-                value={newCalendarTaskScheduledDate}
-                onChange={(event) =>
-                  setNewCalendarTaskScheduledDate(event.target.value)
-                }
-              />
+              {/* Schedule toggle */}
+              <div className="task-form-controls calendar-task-form-controls">
+                <button
+                  type="button"
+                  className={`task-schedule-toggle ${
+                    showCalendarTaskScheduling ? 'active' : ''
+                  }`}
+                  onClick={() =>
+                    setShowCalendarTaskScheduling((current) => !current)
+                  }
+                >
+                  <span>{showCalendarTaskScheduling ? '−' : '+'}</span>
+                  Schedule
+                </button>
+              </div>
 
-              <input
-                type="time"
-                value={newCalendarTaskScheduledTime}
-                onChange={(event) =>
-                  setNewCalendarTaskScheduledTime(event.target.value)
-                }
-              />
+              {/* Expandable scheduling fields */}
+              {showCalendarTaskScheduling && (
+                <div className="task-form-scheduling calendar-edit-scheduling">
 
-              <button type="submit">Add Task</button>
+                  {/* Task time */}
+                  <div className="task-form-schedule-group">
+                    <div className="task-form-schedule-heading">
+                      <strong>Task time</strong>
+                      <span>When you plan to work on it</span>
+                    </div>
+
+                    <div className="task-form-date-fields">
+                      <input
+                        type="date"
+                        value={newCalendarTaskScheduledDate}
+                        onChange={(event) =>
+                          setNewCalendarTaskScheduledDate(event.target.value)
+                        }
+                        aria-label="Scheduled date"
+                      />
+
+                      <input
+                        type="time"
+                        value={newCalendarTaskScheduledTime}
+                        onChange={(event) =>
+                          setNewCalendarTaskScheduledTime(event.target.value)
+                        }
+                        aria-label="Scheduled time"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Deadline */}
+                  <div className="task-form-schedule-group">
+                    <div className="task-form-schedule-heading">
+                      <strong>Deadline</strong>
+                      <span>When it needs to be completed</span>
+                    </div>
+
+                    <div className="task-form-date-fields">
+                      <input
+                        type="date"
+                        value={newCalendarTaskDeadlineDate}
+                        onChange={(event) =>
+                          setNewCalendarTaskDeadlineDate(event.target.value)
+                        }
+                        aria-label="Deadline date"
+                      />
+
+                      <input
+                        type="time"
+                        value={newCalendarTaskDeadlineTime}
+                        onChange={(event) =>
+                          setNewCalendarTaskDeadlineTime(event.target.value)
+                        }
+                        aria-label="Deadline time"
+                      />
+                    </div>
+                  </div>
+
+                </div>
+              )}
+
+              {/* Add Task button */}
+              <div className="task-form-submit">
+                <button type="submit">Add Task</button>
+              </div>
             </form>
 
             {/* Task list */}
@@ -2860,10 +3370,13 @@ async function addPastBook(event) {
                       />
                     </div>
 
-                    {(task.scheduled_date || task.scheduled_time) && (
+                    {(task.scheduled_date ||
+                      task.scheduled_time ||
+                      task.deadline_date ||
+                      task.deadline_time) && (
                       <div className="task-schedule">
                         {task.scheduled_date && (
-                          <span>
+                          <span className="task-schedule-item">
                             <CalendarDays size={13} strokeWidth={1.8} />
                             {new Date(`${task.scheduled_date}T00:00:00`).toLocaleDateString(
                               'en-US',
@@ -2873,7 +3386,7 @@ async function addPastBook(event) {
                         )}
 
                         {task.scheduled_time && (
-                          <span>
+                          <span className="task-schedule-item">
                             <Clock3 size={13} strokeWidth={1.8} />
                             {new Date(`2000-01-01T${task.scheduled_time}`).toLocaleTimeString(
                               'en-US',
@@ -2881,6 +3394,42 @@ async function addPastBook(event) {
                             )}
                           </span>
                         )}
+
+                        {(task.deadline_date || task.deadline_time) && (() => {
+                          const deadlineStatus = getDeadlineStatus(task)
+
+                          return (
+                            <span
+                              className={`task-schedule-item task-deadline-item ${
+                                deadlineStatus ? `deadline-${deadlineStatus}` : ''
+                              }`}
+                            >
+                              <CalendarDays size={13} strokeWidth={1.8} />
+
+                              <strong>
+                                {deadlineStatus === 'overdue'
+                                  ? 'Overdue'
+                                  : deadlineStatus === 'today'
+                                    ? 'Due today'
+                                    : deadlineStatus === 'upcoming'
+                                      ? 'Upcoming'
+                                      : 'Due'}
+                              </strong>
+
+                              {task.deadline_date &&
+                                new Date(`${task.deadline_date}T00:00:00`).toLocaleDateString(
+                                  'en-US',
+                                  { month: 'short', day: 'numeric' }
+                                )}
+
+                              {task.deadline_time &&
+                                ` · ${new Date(`2000-01-01T${task.deadline_time}`).toLocaleTimeString(
+                                  'en-US',
+                                  { hour: 'numeric', minute: '2-digit' }
+                                )}`}
+                            </span>
+                          )
+                        })()}
                       </div>
                     )}
                   </div>
@@ -2940,6 +3489,8 @@ async function addPastBook(event) {
 
                 {editingTaskId === task.id && (
                   <div className="task-edit-panel">
+
+                    {/* Task title */}
                     <div className="task-edit-fields">
                       <input
                         type="text"
@@ -2958,29 +3509,101 @@ async function addPastBook(event) {
                             setEditedTaskTitle('')
                             setEditedTaskScheduledDate('')
                             setEditedTaskScheduledTime('')
+                            setEditedTaskDeadlineDate('')
+                            setEditedTaskDeadlineTime('')
+                            setEditedTaskCategoryId('')
                           }
                         }}
                         autoFocus
                         placeholder="Task title"
                       />
-
-                      <input
-                        type="date"
-                        value={editedTaskScheduledDate}
-                        onChange={(event) =>
-                          setEditedTaskScheduledDate(event.target.value)
-                        }
-                      />
-
-                      <input
-                        type="time"
-                        value={editedTaskScheduledTime}
-                        onChange={(event) =>
-                          setEditedTaskScheduledTime(event.target.value)
-                        }
-                      />
                     </div>
 
+                    {/* Task category */}
+                    <div className="task-edit-fields">
+                      <label htmlFor={`calendar-edit-category-${task.id}`}>
+                        Category
+                      </label>
+
+                      <select
+                        id={`calendar-edit-category-${task.id}`}
+                        value={editedTaskCategoryId}
+                        onChange={(event) =>
+                          setEditedTaskCategoryId(event.target.value)
+                        }
+                      >
+                        <option value="">Uncategorized</option>
+
+                        {categories.map((category) => (
+                          <option key={category.id} value={category.id}>
+                            {category.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Scheduling and deadline fields */}
+                    <div className="task-form-scheduling task-edit-scheduling calendar-edit-scheduling">
+
+                      {/* Task time */}
+                      <div className="task-form-schedule-group">
+                        <div className="task-form-schedule-heading">
+                          <strong>Task time</strong>
+                          <span>When you plan to work on it</span>
+                        </div>
+
+                        <div className="task-form-date-fields">
+                          <input
+                            type="date"
+                            value={editedTaskScheduledDate}
+                            onChange={(event) =>
+                              setEditedTaskScheduledDate(event.target.value)
+                            }
+                            aria-label="Scheduled date"
+                          />
+
+                          <input
+                            type="time"
+                            value={editedTaskScheduledTime}
+                            onChange={(event) =>
+                              setEditedTaskScheduledTime(event.target.value)
+                            }
+                            aria-label="Scheduled time"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Deadline */}
+                      <div className="task-form-schedule-group">
+                        <div className="task-form-schedule-heading">
+                          <strong>Deadline</strong>
+                          <span>When it needs to be completed</span>
+                        </div>
+
+                        <div className="task-form-date-fields">
+                          <input
+                            type="date"
+                            value={editedTaskDeadlineDate}
+                            onChange={(event) =>
+                              setEditedTaskDeadlineDate(event.target.value)
+                            }
+                            aria-label="Deadline date"
+                          />
+
+                          <input
+                            type="time"
+                            value={editedTaskDeadlineTime}
+                            onChange={(event) =>
+                              setEditedTaskDeadlineTime(event.target.value)
+                            }
+                            aria-label="Deadline time"
+                          />
+                        </div>
+                      </div>
+
+                    </div>
+
+                    {/* Actions */}
                     <div className="task-edit-actions">
                       <button
                         type="button"
@@ -2994,13 +3617,17 @@ async function addPastBook(event) {
                         onClick={() => {
                           setEditingTaskId(null)
                           setEditedTaskTitle('')
+                          setEditedTaskCategoryId('')
                           setEditedTaskScheduledDate('')
                           setEditedTaskScheduledTime('')
+                          setEditedTaskDeadlineDate('')
+                          setEditedTaskDeadlineTime('')
                         }}
                       >
                         Cancel
                       </button>
                     </div>
+
                   </div>
                 )}
               </div>
@@ -3068,7 +3695,7 @@ async function addPastBook(event) {
                       No recurring tasks yet. Add one to get started!
                     </p>
                   ) : (
-                    <div className="task-list">
+                    <div className="task-list recurring-task-list">
                       {defaultTasks.map((task) => (
                         <div
                           className={`task-item ${task.active ? '' : 'task-paused'}`}
