@@ -36,6 +36,16 @@ struct CalendarReaderView: View {
         }
         .padding(40)
         .frame(minWidth: 350, minHeight: 220)
+        .onAppear {
+            // Run as a background utility without showing a window.
+            NSApp.setActivationPolicy(.accessory)
+
+            DispatchQueue.main.async {
+                NSApp.windows.forEach { window in
+                    window.orderOut(nil)
+                }
+            }
+        }
         .task {
             await loadEvents()
         }
