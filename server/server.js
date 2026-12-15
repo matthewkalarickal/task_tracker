@@ -23,6 +23,9 @@ app.use('/api/daily-tasks', dailyTasksRouter);
 const categoriesRouter = require('./routes/categories');
 app.use('/api/categories', categoriesRouter);
 
+const appleCalendarRouter = require('./routes/appleCalendar');
+app.use('/api/apple-calendar', appleCalendarRouter);
+
 // Health check
 app.get('/api/health', (req, res) => {
   res.json({

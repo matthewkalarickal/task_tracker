@@ -468,6 +468,7 @@ function App() {
   })
   const [calendarData, setCalendarData] = useState([])
   const [calendarLoading, setCalendarLoading] = useState(false)
+  const [appleCalendarEvents, setAppleCalendarEvents] = useState([])
 
   // History state
   const [historyData, setHistoryData] = useState([])
@@ -493,6 +494,115 @@ function App() {
   const [selectedDayTasks, setSelectedDayTasks] = useState([])
   const [selectedDayLoading, setSelectedDayLoading] = useState(false)
   const [newCalendarTask, setNewCalendarTask] = useState('')
+
+  const selectedDayAppleEvents = appleCalendarEvents.filter((event) => {
+    const dayStart = new Date(`${selectedDate}T00:00:00`)
+    const dayEnd = new Date(dayStart)
+    dayEnd.setDate(dayEnd.getDate() + 1)
+
+    const eventStart = new Date(event.start_date)
+    const eventEnd = new Date(event.end_date)
+
+    return eventStart < dayEnd && eventEnd > dayStart
+  })
+
+  
+  
+  // Build the chronological schedule from Apple Calendar events
+  // and Kaizen tasks that have scheduled times.
+  const baseSchedule = [
+    ...selectedDayAppleEvents.map((event) => ({
+      type: 'event',
+      item: event,
+      sortTime: event.is_all_day
+        ? Number.NEGATIVE_INFINITY
+        : new Date(event.start_date).getTime(),
+    })),
+
+    ...selectedDayTasks
+      .filter((task) => task.scheduled_time)
+      .map((task) => ({
+        type: 'task',
+        item: task,
+        sortTime: new Date(
+          `${task.scheduled_date || selectedDate}T${task.scheduled_time}`
+        ).getTime(),
+      })),
+  ].sort((a, b) => a.sortTime - b.sortTime)
+
+  // Build a combined schedule with untimed tasks inserted
+  // relative to either Apple Calendar events or timed Kaizen tasks.
+  
+  // Insert untimed tasks around their anchored schedule entries.
+  const selectedDaySchedule = baseSchedule.flatMap((entry) => {
+    const tasksBefore = selectedDayTasks
+      .filter(
+        (task) =>
+          !task.scheduled_time &&
+          task.calendar_anchor_side === 'before' &&
+          (
+            (entry.type === 'event' &&
+              task.calendar_anchor_id === entry.item.id) ||
+            (entry.type === 'task' &&
+              task.task_anchor_id === entry.item.id)
+          )
+      )
+      .map((task) => ({
+        type: 'task',
+        item: task,
+      }))
+
+    const tasksAfter = selectedDayTasks
+      .filter(
+        (task) =>
+          !task.scheduled_time &&
+          task.calendar_anchor_side === 'after' &&
+          (
+            (entry.type === 'event' &&
+              task.calendar_anchor_id === entry.item.id) ||
+            (entry.type === 'task' &&
+              task.task_anchor_id === entry.item.id)
+          )
+      )
+      .map((task) => ({
+        type: 'task',
+        item: task,
+      }))
+
+    return [
+      ...tasksBefore,
+      entry,
+      ...tasksAfter,
+    ]
+  })
+
+  // Tasks without a valid anchor remain at the bottom.
+  const unanchoredTasks = selectedDayTasks
+    .filter(
+      (task) =>
+        !task.scheduled_time &&
+        !selectedDaySchedule.some(
+          (entry) =>
+            (entry.type === 'event' &&
+              entry.item.id === task.calendar_anchor_id) ||
+            (entry.type === 'task' &&
+              entry.item.id === task.task_anchor_id)
+        )
+    )
+    .map((task) => ({
+      type: 'task',
+      item: task,
+    }))
+
+  const selectedDayScheduleWithUnanchored = [
+    ...selectedDaySchedule,
+    ...unanchoredTasks,
+  ]
+
+  const selectedDayDisplayTasks = selectedDayScheduleWithUnanchored
+    .filter((entry) => entry.type === 'task')
+    .map((entry) => entry.item)
+
 
   const navigationItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -722,16 +832,26 @@ function App() {
         end = formatDate(weekEnd)
       }
 
-      const response = await fetch(
-        `/api/daily-tasks/calendar?start=${start}&end=${end}`
-      )
+      const [tasksResponse, eventsResponse] = await Promise.all([
+        fetch(`/api/daily-tasks/calendar?start=${start}&end=${end}`),
+        fetch(`/api/apple-calendar?start=${start}&end=${end}`),
+      ])
 
-      if (!response.ok) {
+      if (!tasksResponse.ok) {
         throw new Error('Failed to retrieve calendar data')
       }
 
-      const data = await response.json()
-      setCalendarData(data)
+      if (!eventsResponse.ok) {
+        throw new Error('Failed to retrieve Apple Calendar events')
+      }
+
+      const [tasksData, eventsData] = await Promise.all([
+        tasksResponse.json(),
+        eventsResponse.json(),
+      ])
+
+      setCalendarData(tasksData)
+      setAppleCalendarEvents(eventsData)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -900,6 +1020,13 @@ function App() {
     try {
       setError('')
 
+      console.log('KAIZEN TASK SUBMISSION:', {
+        title: newTask,
+        date: selectedDate,
+        scheduled_date: newTaskScheduledDate || null,
+        scheduled_time: newTaskScheduledTime || null,
+      })
+
       const response = await fetch('/api/daily-tasks', {
         method: 'POST',
         headers: {
@@ -907,7 +1034,7 @@ function App() {
         },
         body: JSON.stringify({
           title: newTask,
-          date: today,
+          date: selectedDate,
           category_id: newTaskCategoryId
             ? Number(newTaskCategoryId)
             : null,
@@ -924,6 +1051,18 @@ function App() {
       }
 
       const task = await response.json()
+
+      // Refresh the selected calendar day's tasks.
+      const selectedResponse = await fetch(
+        `/api/daily-tasks?date=${selectedDate}`
+      )
+
+      if (!selectedResponse.ok) {
+        throw new Error('Failed to refresh selected day tasks')
+      }
+
+      const selectedTasks = await selectedResponse.json()
+      setSelectedDayTasks(selectedTasks)
 
       // Fetch today's tasks in their saved database order.
       const tasksResponse = await fetch(
@@ -1515,95 +1654,139 @@ async function addPastBook(event) {
       return timedTasks[timedIndex++]
     })
   }
+  
+  
+function calculateDropSlotIndex(event, hoveredEntry, currentSchedule) {
+  const isCombinedSchedule = currentSchedule.some(
+    (entry) =>
+      entry.type === 'event' ||
+      (entry.type === 'task' && entry.item)
+  )
 
-  function calculateDropSlotIndex(event, hoveredTask, currentTasks) {
-    const remainingTasks = currentTasks.filter(
+  let remainingSchedule
+  let hoveredIndex
+
+  if (isCombinedSchedule) {
+    // Calendar: entries contain { type, item }.
+    remainingSchedule = currentSchedule.filter(
+      (entry) =>
+        entry.type !== 'task' ||
+        entry.item.id !== draggedTaskId
+    )
+
+    hoveredIndex = remainingSchedule.findIndex((entry) => {
+      if (hoveredEntry.type === 'event') {
+        return (
+          entry.type === 'event' &&
+          entry.item.id === hoveredEntry.item.id
+        )
+      }
+
+      return (
+        entry.type === 'task' &&
+        entry.item.id === hoveredEntry.item.id
+      )
+    })
+  } else {
+    // Dashboard: entries are regular task objects.
+    remainingSchedule = currentSchedule.filter(
       (task) => task.id !== draggedTaskId
     )
 
-    const targetIndex = remainingTasks.findIndex(
-      (task) => task.id === hoveredTask.id
+    hoveredIndex = remainingSchedule.findIndex(
+      (task) => task.id === hoveredEntry.id
     )
-
-    if (targetIndex === -1) return null
-
-    const rect = event.currentTarget.getBoundingClientRect()
-    const isAfter = event.clientY >= rect.top + rect.height / 2
-
-    let slotIndex = targetIndex + (isAfter ? 1 : 0)
-
-    const draggedTask = currentTasks.find(
-      (task) => task.id === draggedTaskId
-    )
-
-    // Untimed tasks can be moved freely.
-    if (!draggedTask?.scheduled_time) {
-      return slotIndex
-    }
-
-    // Find the allowed insertion range based only on scheduled times.
-    const earlierTasks = remainingTasks
-      .map((task, index) => ({ task, index }))
-      .filter(
-        ({ task }) =>
-          task.scheduled_time &&
-          task.scheduled_time < draggedTask.scheduled_time
-      )
-
-    const laterTasks = remainingTasks
-      .map((task, index) => ({ task, index }))
-      .filter(
-        ({ task }) =>
-          task.scheduled_time &&
-          task.scheduled_time > draggedTask.scheduled_time
-      )
-
-    const minimumSlot = earlierTasks.length
-      ? Math.max(...earlierTasks.map(({ index }) => index)) + 1
-      : 0
-
-    const maximumSlot = laterTasks.length
-      ? Math.min(...laterTasks.map(({ index }) => index))
-      : remainingTasks.length
-
-    slotIndex = Math.max(
-      minimumSlot,
-      Math.min(slotIndex, maximumSlot)
-    )
-
-    return slotIndex
   }
 
-  function getTaskDropClass(task, currentTasks) {
-    if (
-      draggedTaskId === null ||
-      dropSlotIndex === null ||
-      task.id === draggedTaskId
-    ) {
-      return ''
-    }
+  if (hoveredIndex === -1) return null
 
-    const remainingTasks = currentTasks.filter(
-      (item) => item.id !== draggedTaskId
+  const rect = event.currentTarget.getBoundingClientRect()
+  const isAfter =
+    event.clientY >= rect.top + rect.height / 2
+
+  return hoveredIndex + (isAfter ? 1 : 0)
+}
+
+
+
+  function getTaskInsertionIndex(scheduleIndex, currentSchedule) {
+    const remainingSchedule = currentSchedule.filter(
+      (entry) =>
+        entry.type !== 'task' || entry.item.id !== draggedTaskId
     )
 
-    const taskIndex = remainingTasks.findIndex(
-      (item) => item.id === task.id
-    )
+    return remainingSchedule
+      .slice(0, scheduleIndex)
+      .filter((entry) => entry.type === 'task').length
+  }
 
-    if (taskIndex === dropSlotIndex) {
-      return 'drop-slot-before'
-    }
-
-    if (
-      dropSlotIndex === remainingTasks.length &&
-      taskIndex === remainingTasks.length - 1
-    ) {
-      return 'drop-slot-after'
-    }
-
+  
+function getTaskDropClass(entry, currentSchedule) {
+  if (
+    draggedTaskId === null ||
+    dropSlotIndex === null
+  ) {
     return ''
   }
+
+  const isCombinedSchedule = currentSchedule.some(
+    (item) =>
+      item.type === 'event' ||
+      (item.type === 'task' && item.item)
+  )
+
+  let remainingSchedule
+  let entryIndex
+
+  if (isCombinedSchedule) {
+    // Calendar schedule.
+    remainingSchedule = currentSchedule.filter(
+      (item) =>
+        item.type !== 'task' ||
+        item.item.id !== draggedTaskId
+    )
+
+    entryIndex = remainingSchedule.findIndex((item) => {
+      if (entry.type === 'event') {
+        return (
+          item.type === 'event' &&
+          item.item.id === entry.item.id
+        )
+      }
+
+      return (
+        item.type === 'task' &&
+        item.item.id === entry.item.id
+      )
+    })
+  } else {
+    // Dashboard task list.
+    remainingSchedule = currentSchedule.filter(
+      (task) => task.id !== draggedTaskId
+    )
+
+    entryIndex = remainingSchedule.findIndex(
+      (task) => task.id === entry.id
+    )
+  }
+
+  if (entryIndex === -1) return ''
+
+  if (entryIndex === dropSlotIndex) {
+    return 'drop-slot-before'
+  }
+
+  if (
+    dropSlotIndex === remainingSchedule.length &&
+    entryIndex === remainingSchedule.length - 1
+  ) {
+    return 'drop-slot-after'
+  }
+
+  return ''
+}
+
+
 
   function dropTaskAtSlot(draggedId, slotIndex, date, currentTasks) {
     const remainingTasks = currentTasks.filter(
@@ -1716,6 +1899,77 @@ async function addPastBook(event) {
       }
     }
   }
+
+
+  
+async function saveCalendarTaskOrder(orderedTasks, date) {
+  if (date === today) {
+    setTasks(orderedTasks)
+  }
+
+  setSelectedDayTasks((currentTasks) =>
+    date === selectedDate ? orderedTasks : currentTasks
+  )
+
+  // Collect all manual placements for untimed tasks.
+  const calendarPlacements = orderedTasks
+    .filter(
+      (task) =>
+        !task.scheduled_time &&
+        (
+          task.calendar_anchor_id ||
+          task.task_anchor_id
+        ) &&
+        task.calendar_anchor_side
+    )
+    .map((task) => ({
+      task_id: task.id,
+      calendar_anchor_id: task.calendar_anchor_id ?? null,
+      task_anchor_id: task.task_anchor_id ?? null,
+      side: task.calendar_anchor_side,
+    }))
+
+  try {
+    const response = await fetch('/api/daily-tasks/reorder', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        date,
+        taskIds: orderedTasks.map((task) => task.id),
+        calendarPlacements,
+      }),
+    })
+
+    if (!response.ok) {
+      throw new Error('Failed to save calendar task order')
+    }
+
+    const updatedTasks = await response.json()
+
+    if (date === today) {
+      setTasks(updatedTasks)
+    }
+
+    if (date === selectedDate) {
+      setSelectedDayTasks(updatedTasks)
+    }
+  } catch (error) {
+    console.error('Error saving calendar task order:', error)
+    setError('Could not save calendar task order. Please try again.')
+
+    if (date === today) {
+      fetchTasks()
+    }
+
+    if (date === selectedDate) {
+      fetchSelectedDayTasks()
+    }
+  }
+}
+
+
 
   // Add a task to the selected calendar date
   async function addCalendarTask(event) {
@@ -3113,6 +3367,7 @@ async function addPastBook(event) {
 
                     const dateString = formatDate(date)
                     const summary = calendarDataMap[dateString]
+
                     const isSelected = dateString === selectedDate
                     const isToday = dateString === getToday()
                     const deadlineStatus = summary?.deadline_status || null
@@ -3173,7 +3428,8 @@ async function addPastBook(event) {
                             )}
                           </>
                         ) : (
-                          summary && (
+                          <>
+                          {summary && (
                             <>
                               <span className="calendar-task-indicator">
                                 {summary.completed_tasks}/{summary.total_tasks} done
@@ -3192,7 +3448,8 @@ async function addPastBook(event) {
                                 />
                               </div>
                             </>
-                          )
+                          )}
+                        </>
                         )}
                       </button>
                     )
@@ -3361,7 +3618,7 @@ async function addPastBook(event) {
             {/* Task list */}
             {selectedDayLoading ? (
               <p className="empty-message">Loading tasks...</p>
-            ) : selectedDayTasks.length === 0 ? (
+            ) : selectedDayScheduleWithUnanchored.length === 0 ? (
               <p className="empty-message">
                 No tasks for this day. Add something to get started!
               </p>
@@ -3374,42 +3631,255 @@ async function addPastBook(event) {
                 event.preventDefault()
                 event.dataTransfer.dropEffect = 'move'
               }}
-              onDrop={(event) => {
-                event.preventDefault()
+              
+              
+onDrop={(event) => {
+  event.preventDefault()
 
-                const draggedId = Number(
-                  event.dataTransfer.getData('text/plain')
-                )
+  const draggedId = Number(
+    event.dataTransfer.getData('text/plain')
+  )
 
-                const slotIndex = dropSlotIndexRef.current
+  const scheduleIndex = dropSlotIndexRef.current
 
-                if (
-                  !draggedId ||
-                  slotIndex === null ||
-                  !selectedDayTasks.some((task) => task.id === draggedId)
-                ) {
-                  clearDragState()
-                  return
-                }
+  const draggedTask = selectedDayTasks.find(
+    (task) => task.id === draggedId
+  )
 
-                dropTaskAtSlot(
-                  draggedId,
-                  slotIndex,
-                  selectedDate,
-                  selectedDayTasks
-                )
+  if (
+    !draggedId ||
+    scheduleIndex === null ||
+    !draggedTask
+  ) {
+    clearDragState()
+    return
+  }
 
-                clearDragState()
-              }}
+  // Timed tasks must retain their chronological position.
+  if (draggedTask.scheduled_time) {
+    clearDragState()
+    return
+  }
+
+  // Remove the dragged task from the combined schedule.
+  const remainingSchedule = selectedDayScheduleWithUnanchored.filter(
+    (entry) =>
+      entry.type !== 'task' || entry.item.id !== draggedId
+  )
+
+  const insertionIndex = Math.max(
+    0,
+    Math.min(scheduleIndex, remainingSchedule.length)
+  )
+
+  const previousEntry =
+    insertionIndex > 0
+      ? remainingSchedule[insertionIndex - 1]
+      : null
+
+  const nextEntry =
+    insertionIndex < remainingSchedule.length
+      ? remainingSchedule[insertionIndex]
+      : null
+
+  let calendarAnchorId = null
+  let taskAnchorId = null
+  let calendarAnchorSide = null
+
+  // Reuse the placement of an adjacent untimed task when possible.
+  // This preserves ordering within an existing group.
+  const adjacentEntries = [nextEntry, previousEntry]
+
+  const adjacentAnchoredTask = adjacentEntries.find(
+    (entry) =>
+      entry?.type === 'task' &&
+      !entry.item.scheduled_time &&
+      entry.item.calendar_anchor_side &&
+      (
+        entry.item.calendar_anchor_id ||
+        entry.item.task_anchor_id
+      )
+  )
+
+  const adjacentUnanchoredTask = adjacentEntries.some(
+    (entry) =>
+      entry?.type === 'task' &&
+      !entry.item.scheduled_time &&
+      !entry.item.calendar_anchor_id &&
+      !entry.item.task_anchor_id
+  )
+
+  if (adjacentAnchoredTask) {
+    calendarAnchorId =
+      adjacentAnchoredTask.item.calendar_anchor_id ?? null
+
+    taskAnchorId =
+      adjacentAnchoredTask.item.task_anchor_id ?? null
+
+    calendarAnchorSide =
+      adjacentAnchoredTask.item.calendar_anchor_side
+  } else if (!adjacentUnanchoredTask) {
+    // Find the next timed entry and place the task before it.
+    const nextTimedEntry = remainingSchedule
+      .slice(insertionIndex)
+      .find(
+        (entry) =>
+          entry.type === 'event' ||
+          (
+            entry.type === 'task' &&
+            entry.item.scheduled_time
+          )
+      )
+
+    if (nextTimedEntry) {
+      if (nextTimedEntry.type === 'event') {
+        calendarAnchorId = nextTimedEntry.item.id
+      } else {
+        taskAnchorId = nextTimedEntry.item.id
+      }
+
+      calendarAnchorSide = 'before'
+    } else {
+      // If there is no following timed entry, place it
+      // after the closest preceding timed entry.
+      const previousTimedEntry = remainingSchedule
+        .slice(0, insertionIndex)
+        .reverse()
+        .find(
+          (entry) =>
+            entry.type === 'event' ||
+            (
+              entry.type === 'task' &&
+              entry.item.scheduled_time
+            )
+        )
+
+      if (previousTimedEntry) {
+        if (previousTimedEntry.type === 'event') {
+          calendarAnchorId = previousTimedEntry.item.id
+        } else {
+          taskAnchorId = previousTimedEntry.item.id
+        }
+
+        calendarAnchorSide = 'after'
+      }
+    }
+  }
+
+  // Update the dragged task's placement.
+  const updatedDraggedTask = {
+    ...draggedTask,
+    calendar_anchor_id: calendarAnchorId,
+    task_anchor_id: taskAnchorId,
+    calendar_anchor_side: calendarAnchorSide,
+  }
+
+  // Convert the combined schedule insertion point into
+  // an insertion point in the task-only list.
+  const taskInsertionIndex = remainingSchedule
+    .slice(0, insertionIndex)
+    .filter((entry) => entry.type === 'task')
+    .length
+
+  const orderedTasks = remainingSchedule
+    .filter((entry) => entry.type === 'task')
+    .map((entry) => entry.item)
+
+  orderedTasks.splice(
+    taskInsertionIndex,
+    0,
+    updatedDraggedTask
+  )
+
+  // Save the task order and all manual placements.
+  // Do not use orderTimedTasks here: the Calendar schedule
+  // independently sorts timed entries chronologically.
+  saveCalendarTaskOrder(orderedTasks, selectedDate)
+
+  clearDragState()
+}}
+
+
+
+
             >              
-            {selectedDayTasks.map((task) => (
+            {selectedDayScheduleWithUnanchored.map((entry) => {
+              if (entry.type === 'event') {
+                const calendarEvent = entry.item
+
+                return (
+                  <div
+                    className={`task-item apple-calendar-task ${
+                      getTaskDropClass(entry, selectedDayScheduleWithUnanchored)
+                    }`}
+                    key={`event-${calendarEvent.id}`}
+                    onDragOver={(event) => {
+                      if (draggedTaskId === null) return
+
+                      event.preventDefault()
+
+                      const slotIndex = calculateDropSlotIndex(
+                        event,
+                        entry,
+                        selectedDayScheduleWithUnanchored
+                      )
+
+                      updateDropSlot(slotIndex)
+                    }}
+                  >
+                    <div className="task-row">
+                      <span className="apple-calendar-event-icon">
+                        <CalendarDays size={16} />
+                      </span>
+
+                      <div className="task-label">
+                        <div className="task-title-group">
+                          <span className="task-title">
+                            {calendarEvent.title}
+                          </span>
+
+                          <span className="apple-calendar-badge">
+                            Apple Calendar
+                          </span>
+                        </div>
+
+                        <div className="task-schedule">
+                          <span className="task-schedule-item">
+                            <Clock3 size={13} strokeWidth={1.8} />
+
+                            {calendarEvent.is_all_day
+                              ? 'All day'
+                              : `${new Date(calendarEvent.start_date).toLocaleTimeString(
+                                  'en-US',
+                                  { hour: 'numeric', minute: '2-digit' }
+                                )} – ${new Date(calendarEvent.end_date).toLocaleTimeString(
+                                  'en-US',
+                                  { hour: 'numeric', minute: '2-digit' }
+                                )}`}
+                          </span>
+
+                          {calendarEvent.location && (
+                            <span className="task-schedule-item">
+                              {calendarEvent.location}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )
+              }
+
+              const task = entry.item
+
+              return (
               <div
                 className={`task-item ${
                   task.completed ? 'task-completed' : ''
                 } ${
                   draggedTaskId === task.id ? 'dragging' : ''
                 } ${
-                  getTaskDropClass(task, selectedDayTasks)
+                  getTaskDropClass(entry, selectedDayScheduleWithUnanchored)
                 }`}
                 key={task.id}
                 draggable={editingTaskId !== task.id}
@@ -3444,8 +3914,8 @@ async function addPastBook(event) {
 
                   const slotIndex = calculateDropSlotIndex(
                     event,
-                    task,
-                    selectedDayTasks
+                    entry,
+                    selectedDaySchedule
                   )
 
                   updateDropSlot(slotIndex)
@@ -3752,7 +4222,8 @@ async function addPastBook(event) {
                   </div>
                 )}
               </div>
-            ))}
+            )
+          })}
 
             </div>
 

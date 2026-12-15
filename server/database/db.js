@@ -415,6 +415,79 @@ const migrateReadingBook = db.transaction(() => {
 
 migrateReadingBook();
 
+
+// Create the Apple Calendar events table
+db.exec(`
+  CREATE TABLE IF NOT EXISTS apple_calendar_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_identifier TEXT NOT NULL,
+    title TEXT NOT NULL,
+    start_date TEXT NOT NULL,
+    end_date TEXT NOT NULL,
+    is_all_day INTEGER NOT NULL DEFAULT 0
+      CHECK(is_all_day IN (0, 1)),
+    calendar_title TEXT,
+    location TEXT,
+    notes TEXT,
+    last_synced_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    UNIQUE(event_identifier, start_date)
+  );
+`);
+
+// Add optional Apple Calendar placement anchor to daily tasks
+const hasCalendarAnchorColumn = db
+  .pragma('table_info(daily_tasks)')
+  .some((column) => column.name === 'calendar_anchor_id');
+
+if (!hasCalendarAnchorColumn) {
+  db.exec(`
+    ALTER TABLE daily_tasks
+    ADD COLUMN calendar_anchor_id INTEGER
+    REFERENCES apple_calendar_events(id)
+    ON DELETE SET NULL;
+  `);
+}
+
+// Add Apple Calendar anchor placement direction
+const hasCalendarAnchorSideColumn = db
+  .pragma('table_info(daily_tasks)')
+  .some((column) => column.name === 'calendar_anchor_side');
+
+if (!hasCalendarAnchorSideColumn) {
+  db.exec(`
+    ALTER TABLE daily_tasks
+    ADD COLUMN calendar_anchor_side TEXT
+    CHECK (
+      calendar_anchor_side IS NULL OR
+      calendar_anchor_side IN ('before', 'after')
+    );
+  `);
+}
+
+
+// Add optional timed Kaizen task placement anchor
+const hasTaskAnchorColumn = db
+  .pragma('table_info(daily_tasks)')
+  .some((column) => column.name === 'task_anchor_id');
+
+if (!hasTaskAnchorColumn) {
+  db.exec(`
+    ALTER TABLE daily_tasks
+    ADD COLUMN task_anchor_id INTEGER
+    REFERENCES daily_tasks(id)
+    ON DELETE SET NULL;
+  `);
+}
+
+
+// Index events by their start date for calendar queries
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_apple_calendar_events_start_date
+  ON apple_calendar_events(start_date);
+`);
+
+
 console.log('Connected to SQLite database!');
 console.log('Default tasks table initialized.');
 

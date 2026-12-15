@@ -437,19 +437,29 @@ router.get('/calendar', (req, res) => {
 })
 
 
+
+
 // PUT reordered daily tasks
 router.put('/reorder', (req, res) => {
   try {
-    const { date, taskIds } = req.body;
+    const {
+      date,
+      taskIds,
+      calendarPlacements
+    } = req.body;
 
     if (
       !date ||
       !Array.isArray(taskIds) ||
       !taskIds.every(id => Number.isInteger(id)) ||
-      new Set(taskIds).size !== taskIds.length
+      new Set(taskIds).size !== taskIds.length ||
+      (
+        calendarPlacements !== undefined &&
+        !Array.isArray(calendarPlacements)
+      )
     ) {
       return res.status(400).json({
-        error: 'A valid date and list of unique task IDs are required'
+        error: 'A valid date, task IDs, and calendar placements are required'
       });
     }
 
@@ -470,15 +480,90 @@ router.put('/reorder', (req, res) => {
       });
     }
 
+    // Validate calendar placements when provided.
+    if (calendarPlacements !== undefined) {
+      const placementTaskIds = new Set();
+
+      for (const placement of calendarPlacements) {
+        const hasAppleAnchor =
+          Number.isInteger(placement.calendar_anchor_id);
+
+        const hasTaskAnchor =
+          Number.isInteger(placement.task_anchor_id);
+
+        if (
+          !Number.isInteger(placement.task_id) ||
+          hasAppleAnchor === hasTaskAnchor ||
+          !['before', 'after'].includes(placement.side) ||
+          !existingIds.includes(placement.task_id) ||
+          placementTaskIds.has(placement.task_id)
+        ) {
+          return res.status(400).json({
+            error: 'Invalid calendar placement'
+          });
+        }
+
+        placementTaskIds.add(placement.task_id);
+
+        // Only untimed tasks can have manual placements.
+        const placedTask = db.prepare(`
+          SELECT id, scheduled_time
+          FROM daily_tasks
+          WHERE id = ? AND task_date = ?
+        `).get(placement.task_id, date);
+
+        if (!placedTask || placedTask.scheduled_time) {
+          return res.status(400).json({
+            error: 'Only untimed tasks can have manual placements'
+          });
+        }
+
+        // Validate Apple Calendar event anchors.
+        if (hasAppleAnchor) {
+          const anchorExists = db.prepare(`
+            SELECT id
+            FROM apple_calendar_events
+            WHERE id = ?
+          `).get(placement.calendar_anchor_id);
+
+          if (!anchorExists) {
+            return res.status(400).json({
+              error: 'Apple Calendar anchor not found'
+            });
+          }
+        }
+
+        // Validate timed Kaizen task anchors.
+        if (hasTaskAnchor) {
+          const anchorExists = db.prepare(`
+            SELECT id
+            FROM daily_tasks
+            WHERE id = ?
+              AND task_date = ?
+              AND scheduled_time IS NOT NULL
+          `).get(placement.task_anchor_id, date);
+
+          if (
+            !anchorExists ||
+            placement.task_anchor_id === placement.task_id
+          ) {
+            return res.status(400).json({
+              error: 'Timed Kaizen task anchor not found'
+            });
+          }
+        }
+      }
+    }
+
     const reorderTasks = db.transaction(() => {
-      // First move positions out of the normal range.
+      // Move positions out of the normal range first.
       db.prepare(`
         UPDATE daily_tasks
         SET position = position + ?
         WHERE task_date = ?
       `).run(existingIds.length + taskIds.length + 1, date);
 
-      // Then assign the new sequential positions.
+      // Assign new sequential task positions.
       const updatePosition = db.prepare(`
         UPDATE daily_tasks
         SET position = ?
@@ -488,6 +573,38 @@ router.put('/reorder', (req, res) => {
       taskIds.forEach((id, index) => {
         updatePosition.run(index, id, date);
       });
+
+      // Only update placements when the request includes them.
+      // This protects Calendar placements during Dashboard reordering.
+      if (calendarPlacements !== undefined) {
+        // Clear previous manual placements.
+        db.prepare(`
+          UPDATE daily_tasks
+          SET calendar_anchor_id = NULL,
+              task_anchor_id = NULL,
+              calendar_anchor_side = NULL
+          WHERE task_date = ?
+        `).run(date);
+
+        // Save the new manual placements.
+        const updatePlacement = db.prepare(`
+          UPDATE daily_tasks
+          SET calendar_anchor_id = ?,
+              task_anchor_id = ?,
+              calendar_anchor_side = ?
+          WHERE id = ? AND task_date = ?
+        `);
+
+        for (const placement of calendarPlacements) {
+          updatePlacement.run(
+            placement.calendar_anchor_id ?? null,
+            placement.task_anchor_id ?? null,
+            placement.side,
+            placement.task_id,
+            date
+          );
+        }
+      }
     });
 
     reorderTasks();
