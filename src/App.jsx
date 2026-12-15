@@ -925,7 +925,19 @@ function App() {
 
       const task = await response.json()
 
-      setTasks((currentTasks) => [...currentTasks, task])
+      // Fetch today's tasks in their saved database order.
+      const tasksResponse = await fetch(
+        `/api/daily-tasks?date=${today}`
+      )
+
+      if (!tasksResponse.ok) {
+        throw new Error('Failed to refresh today\'s tasks')
+      }
+
+      const updatedTasks = await tasksResponse.json()
+
+      setTasks(updatedTasks)
+
       setNewTask('')
       setNewTaskCategoryId('')
       setNewTaskScheduledDate('')
@@ -1486,6 +1498,23 @@ async function addPastBook(event) {
   }
 }
 
+  function orderTimedTasks(currentTasks) {
+    const timedTasks = currentTasks
+      .filter((task) => task.scheduled_time)
+      .sort((a, b) =>
+        a.scheduled_time.localeCompare(b.scheduled_time)
+      )
+
+    let timedIndex = 0
+
+    return currentTasks.map((task) => {
+      if (!task.scheduled_time) {
+        return task
+      }
+
+      return timedTasks[timedIndex++]
+    })
+  }
 
   function calculateDropSlotIndex(event, hoveredTask, currentTasks) {
     const remainingTasks = currentTasks.filter(
@@ -1501,7 +1530,48 @@ async function addPastBook(event) {
     const rect = event.currentTarget.getBoundingClientRect()
     const isAfter = event.clientY >= rect.top + rect.height / 2
 
-    return targetIndex + (isAfter ? 1 : 0)
+    let slotIndex = targetIndex + (isAfter ? 1 : 0)
+
+    const draggedTask = currentTasks.find(
+      (task) => task.id === draggedTaskId
+    )
+
+    // Untimed tasks can be moved freely.
+    if (!draggedTask?.scheduled_time) {
+      return slotIndex
+    }
+
+    // Find the allowed insertion range based only on scheduled times.
+    const earlierTasks = remainingTasks
+      .map((task, index) => ({ task, index }))
+      .filter(
+        ({ task }) =>
+          task.scheduled_time &&
+          task.scheduled_time < draggedTask.scheduled_time
+      )
+
+    const laterTasks = remainingTasks
+      .map((task, index) => ({ task, index }))
+      .filter(
+        ({ task }) =>
+          task.scheduled_time &&
+          task.scheduled_time > draggedTask.scheduled_time
+      )
+
+    const minimumSlot = earlierTasks.length
+      ? Math.max(...earlierTasks.map(({ index }) => index)) + 1
+      : 0
+
+    const maximumSlot = laterTasks.length
+      ? Math.min(...laterTasks.map(({ index }) => index))
+      : remainingTasks.length
+
+    slotIndex = Math.max(
+      minimumSlot,
+      Math.min(slotIndex, maximumSlot)
+    )
+
+    return slotIndex
   }
 
   function getTaskDropClass(task, currentTasks) {
@@ -1598,13 +1668,14 @@ async function addPastBook(event) {
       position === 'after' ? targetIndex + 1 : targetIndex
 
     reorderedTasks.splice(insertIndex, 0, draggedTask)
+    const orderedTasks = orderTimedTasks(reorderedTasks)
 
     if (date === today) {
-      setTasks(reorderedTasks)
+      setTasks(orderedTasks)
     }
 
     setSelectedDayTasks((currentTasks) =>
-      date === selectedDate ? reorderedTasks : currentTasks
+      date === selectedDate ? orderedTasks : currentTasks
     )
 
     try {
@@ -1615,7 +1686,7 @@ async function addPastBook(event) {
         },
         body: JSON.stringify({
           date,
-          taskIds: reorderedTasks.map((task) => task.id),
+          taskIds: orderedTasks.map((task) => task.id),
         }),
       })
 
@@ -1680,10 +1751,15 @@ async function addPastBook(event) {
 
       const task = await response.json()
 
-      setSelectedDayTasks((currentTasks) => [...currentTasks, task])
+      const updatedTasks = orderTimedTasks([
+        ...selectedDayTasks,
+        task,
+      ])
+
+      setSelectedDayTasks(updatedTasks)
 
       if (selectedDate === today) {
-        setTasks((currentTasks) => [...currentTasks, task])
+        setTasks(updatedTasks)
       }
 
       setNewCalendarTask('')
@@ -1744,18 +1820,40 @@ async function addPastBook(event) {
 
       const updatedTask = await response.json()
 
-      setSelectedDayTasks((currentTasks) =>
-        currentTasks.map((task) =>
+      const updatedSelectedTasks = orderTimedTasks(
+        selectedDayTasks.map((task) =>
           task.id === id ? updatedTask : task
         )
       )
 
+      setSelectedDayTasks(updatedSelectedTasks)
+
       if (selectedDate === today) {
-        setTasks((currentTasks) =>
-          currentTasks.map((task) =>
-            task.id === id ? updatedTask : task
-          )
-        )
+        setTasks(updatedSelectedTasks)
+      }
+
+      // Persist the updated chronological order.
+      const reorderResponse = await fetch('/api/daily-tasks/reorder', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          date: selectedDate,
+          taskIds: updatedSelectedTasks.map((task) => task.id),
+        }),
+      })
+
+      if (!reorderResponse.ok) {
+        throw new Error('Failed to save chronological task order')
+      }
+
+      const orderedTasks = await reorderResponse.json()
+
+      setSelectedDayTasks(orderedTasks)
+
+      if (selectedDate === today) {
+        setTasks(orderedTasks)
       }
 
       setEditingTaskId(null)
@@ -1815,11 +1913,18 @@ async function addPastBook(event) {
 
       const updatedTask = await response.json()
 
-      setTasks((currentTasks) =>
-        currentTasks.map((task) =>
-          task.id === id ? updatedTask : task
-        )
+      // Fetch today's tasks in their saved database order.
+      const tasksResponse = await fetch(
+        `/api/daily-tasks?date=${today}`
       )
+
+      if (!tasksResponse.ok) {
+        throw new Error('Failed to refresh today\'s tasks')
+      }
+
+      const updatedTasks = await tasksResponse.json()
+
+      setTasks(updatedTasks)
 
       setEditingTaskId(null)
       setEditedTaskTitle('')
@@ -2536,6 +2641,14 @@ async function addPastBook(event) {
                                   </button>
                                 )
                               })()}
+
+                              <button
+                                className="delete-button"
+                                onClick={() => deleteTask(task.id)}
+                                aria-label="Delete task"
+                              >
+                                <Trash2 />
+                              </button>
 
                               <details
                                 className="task-menu"
@@ -3478,7 +3591,15 @@ async function addPastBook(event) {
                         <button
                           type="button"
                           className="task-menu-delete"
-                          onClick={() => deleteCalendarTask(task.id)}
+                          onClick={() => {
+                            const confirmed = window.confirm(
+                              `Are you sure you want to delete "${task.title}"?`
+                            )
+
+                            if (confirmed) {
+                              deleteCalendarTask(task.id)
+                            }
+                          }}
                         >
                           Delete Task
                         </button>
@@ -3778,7 +3899,7 @@ async function addPastBook(event) {
                                   onClick={() => deleteDefaultTask(task.id)}
                                   aria-label={`Remove recurring task ${task.title}`}
                                 >
-                                  ×
+                                  <Trash2 size={15} />
                                 </button>
                               </div>
                             </>
@@ -3911,7 +4032,7 @@ async function addPastBook(event) {
                                   onClick={() => deleteCategory(category.id)}
                                   aria-label={`Delete ${category.name}`}
                                 >
-                                  ×
+                                  <Trash2 size={15} />
                                 </button>
                               </div>
                             </>

@@ -847,6 +847,25 @@ input[type="date"] {
   font-weight: 550;
 }
 
+.dashboard-delete-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.dashboard-delete-button:hover {
+  color: var(--danger);
+  background: var(--danger-muted);
+}
 
 /* Deadline overview */
 
@@ -3540,12 +3559,7 @@ input[type="date"] {
   border-radius: 18px;
 }
 
-.category-create-form {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin: 22px 0;
-}
+
 
 .category-create-form > input[type="text"],
 .category-edit-form > input[type="text"] {
@@ -3563,47 +3577,6 @@ input[type="date"] {
 .category-create-form > input[type="text"]:focus,
 .category-edit-form > input[type="text"]:focus {
   border-color: var(--accent);
-}
-
-.category-form-options {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(70px, 0.35fr);
-  align-items: center;
-  gap: 10px;
-}
-
-.category-form-options input[type="color"] {
-  justify-self: center;
-  width: 58px;
-  height: 50px;
-  padding: 5px;
-  background: var(--surface-secondary);
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  cursor: pointer;
-}
-
-.category-create-form > button {
-  width: 100%;
-  padding: 11px 14px;
-  color: white;
-  background: var(--accent);
-  border: none;
-  border-radius: 10px;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-  transition: opacity 0.2s, transform 0.2s;
-}
-
-.category-create-form > button:hover:not(:disabled) {
-  opacity: 0.9;
-  transform: translateY(-1px);
-}
-
-.category-create-form > button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 
 .category-list {
@@ -3653,17 +3626,113 @@ input[type="date"] {
   gap: 6px;
 }
 
-.category-edit-form {
-  display: flex;
-  flex-direction: column;
+.category-create-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
   width: 100%;
+  min-width: 0;
+  margin: 22px 0;
+}
+
+.category-edit-form {
+  display: flex;
+  align-items: center;
+  flex-direction: row;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.category-management-card {
+  min-width: 0;
+  width: 100%;
+}
+
+.category-create-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.category-create-form > button {
+  grid-column: 1 / -1;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.category-edit-form {
+  margin: 0;
+}
+
+.category-create-form > input[type="text"],
+.category-edit-form > input[type="text"] {
+  flex: 1;
+  width: auto;
+  min-width: 100px;
+  padding: 10px 12px;
+  color: var(--text);
+  background: var(--surface-secondary);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font: inherit;
+  outline: none;
+}
+
+.category-create-form > input[type="text"]:focus,
+.category-edit-form > input[type="text"]:focus {
+  border-color: var(--accent);
+}
+
+.category-form-options {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.category-form-options input[type="color"] {
+  width: 38px;
+  height: 38px;
+  padding: 4px;
+  background: var(--surface-secondary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.category-create-form > button {
+  flex-shrink: 0;
+  width: auto;
+  padding: 10px 13px;
+  color: white;
+  background: var(--accent);
+  border: none;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.2s, transform 0.2s;
+}
+
+.category-create-form > button:hover:not(:disabled) {
+  opacity: 0.9;
+  transform: translateY(-1px);
+}
+
+.category-create-form > button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .category-edit-actions {
   display: flex;
-  justify-content: flex-end;
-  gap: 8px;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
 }
 
 .category-empty-state {
@@ -3699,6 +3768,20 @@ input[type="date"] {
 
   .category-item {
     padding: 10px;
+  }
+  
+  .category-create-form,
+  .category-edit-form {
+    flex-wrap: wrap;
+  }
+
+  .category-create-form > input[type="text"],
+  .category-edit-form > input[type="text"] {
+    flex-basis: 100%;
+  }
+
+  .category-create-form > button {
+    flex: 1;
   }
 }
 
@@ -3973,8 +4056,8 @@ input[type="date"] {
 }
 
 .category-management-create {
-  padding-left: 20px;
-  border-left: 1px solid var(--border);
+  padding-left: 0;
+  border-left: none;
 }
 
 .category-management-create .category-create-form {

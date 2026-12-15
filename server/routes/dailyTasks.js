@@ -260,11 +260,56 @@ router.post('/', (req, res) => {
         deadline_time ?? null
       );
 
-      return db.prepare(`
+      // Retrieve all tasks for this date, including the new task.
+        const currentTasks = db.prepare(`
+        SELECT *
+        FROM daily_tasks
+        WHERE task_date = ?
+        ORDER BY position ASC, id ASC
+        `).all(date)
+
+        // Sort timed tasks chronologically.
+        // Untimed tasks retain their relative positions.
+        const timedTasks = currentTasks
+        .filter(task => task.scheduled_time)
+        .sort((a, b) =>
+            a.scheduled_time.localeCompare(b.scheduled_time)
+        )
+
+        let timedIndex = 0
+
+        const orderedTasks = currentTasks.map(task => {
+        if (!task.scheduled_time) {
+            return task
+        }
+
+        return timedTasks[timedIndex++]
+        })
+
+        // Temporarily move positions out of the normal range.
+        db.prepare(`
+        UPDATE daily_tasks
+        SET position = position + ?
+        WHERE task_date = ?
+        `).run(currentTasks.length * 2 + 1, date)
+
+        // Assign the new positions.
+        const updatePosition = db.prepare(`
+        UPDATE daily_tasks
+        SET position = ?
+        WHERE id = ?
+        `)
+
+        orderedTasks.forEach((task, index) => {
+        updatePosition.run(index, task.id)
+        })
+
+        // Return the newly created task.
+        return db.prepare(`
         SELECT *
         FROM daily_tasks
         WHERE id = ?
-      `).get(result.lastInsertRowid);
+        `).get(result.lastInsertRowid);
     });
 
     const task = addTask();
@@ -782,13 +827,55 @@ router.patch('/:id', (req, res) => {
 
       if (hasCompleted) {
         syncReadingProgress();
-      }
+        }
 
-      return db.prepare(`
+        // Automatically reorder timed tasks for this date.
+        const currentTasks = db.prepare(`
+        SELECT *
+        FROM daily_tasks
+        WHERE task_date = ?
+        ORDER BY position ASC, id ASC
+        `).all(existingTask.task_date)
+
+        const timedTasks = currentTasks
+        .filter(task => task.scheduled_time)
+        .sort((a, b) =>
+            a.scheduled_time.localeCompare(b.scheduled_time)
+        )
+
+        let timedIndex = 0
+
+        const orderedTasks = currentTasks.map(task => {
+        if (!task.scheduled_time) {
+            return task
+        }
+
+        return timedTasks[timedIndex++]
+        })
+
+        // Temporarily move positions out of the normal range.
+        db.prepare(`
+        UPDATE daily_tasks
+        SET position = position + ?
+        WHERE task_date = ?
+        `).run(currentTasks.length * 2 + 1, existingTask.task_date)
+
+        // Assign the new positions.
+        const updatePosition = db.prepare(`
+        UPDATE daily_tasks
+        SET position = ?
+        WHERE id = ?
+        `)
+
+        orderedTasks.forEach((task, index) => {
+        updatePosition.run(index, task.id)
+        })
+
+        return db.prepare(`
         SELECT *
         FROM daily_tasks
         WHERE id = ?
-      `).get(taskId);
+        `).get(taskId);
     });
 
     const updatedTask = updateTask();
