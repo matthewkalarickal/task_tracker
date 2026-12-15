@@ -435,6 +435,20 @@ db.exec(`
   );
 `);
 
+// Track Kaizen completion status for imported Apple Calendar events
+db.exec(`
+  CREATE TABLE IF NOT EXISTS apple_calendar_event_completions (
+    event_id INTEGER PRIMARY KEY,
+    completed INTEGER NOT NULL DEFAULT 0
+      CHECK(completed IN (0, 1)),
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (event_id)
+      REFERENCES apple_calendar_events(id)
+      ON DELETE CASCADE
+  );
+`);
+
 // Add optional Apple Calendar placement anchor to daily tasks
 const hasCalendarAnchorColumn = db
   .pragma('table_info(daily_tasks)')

@@ -26,6 +26,7 @@ import {
   House,
   CircleHelp,
   ChevronDown,
+  RefreshCw,
 } from 'lucide-react'
 import './App.css'
 
@@ -469,6 +470,7 @@ function App() {
   const [calendarData, setCalendarData] = useState([])
   const [calendarLoading, setCalendarLoading] = useState(false)
   const [appleCalendarEvents, setAppleCalendarEvents] = useState([])
+  const [syncingAppleCalendar, setSyncingAppleCalendar] = useState(false)
 
   // History state
   const [historyData, setHistoryData] = useState([])
@@ -506,7 +508,35 @@ function App() {
     return eventStart < dayEnd && eventEnd > dayStart
   })
 
-  
+  async function syncAppleCalendar() {
+    try {
+      setSyncingAppleCalendar(true)
+      setError('')
+
+      const response = await fetch('/api/apple-calendar/sync', {
+        method: 'POST',
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to sync Apple Calendar.')
+      }
+
+      // Refresh the currently displayed calendar period.
+      await fetchCalendarData()
+
+      // Refresh Dashboard data.
+      await fetchTasks()
+
+      // Refresh the selected day's task schedule.
+      await fetchSelectedDayTasks()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSyncingAppleCalendar(false)
+    }
+  }
   
   // Build the chronological schedule from Apple Calendar events
   // and Kaizen tasks that have scheduled times.
@@ -632,25 +662,44 @@ function App() {
 
   const today = getToday()
 
-  // Fetch today's checklist and recurring task templates
+  // Fetch today's checklist, recurring task templates, and Apple Calendar events
   async function fetchTasks() {
     try {
       setError('')
 
-      const [dailyResponse, defaultResponse] = await Promise.all([
-        fetch(`/api/daily-tasks?date=${today}`),
-        fetch('/api/default-tasks'),
-      ])
+      // Synchronize Apple Calendar before retrieving today's events.
+      const syncResponse = await fetch('/api/apple-calendar/sync', {
+        method: 'POST',
+      })
 
-      if (!dailyResponse.ok || !defaultResponse.ok) {
-        throw new Error('Failed to retrieve tasks')
+      if (!syncResponse.ok) {
+        throw new Error('Failed to synchronize Apple Calendar')
       }
 
-      const dailyData = await dailyResponse.json()
-      const defaultData = await defaultResponse.json()
+      const [dailyResponse, defaultResponse, eventsResponse] =
+        await Promise.all([
+          fetch(`/api/daily-tasks?date=${today}`),
+          fetch('/api/default-tasks'),
+          fetch(`/api/apple-calendar?start=${today}&end=${today}`),
+        ])
+
+      if (
+        !dailyResponse.ok ||
+        !defaultResponse.ok ||
+        !eventsResponse.ok
+      ) {
+        throw new Error('Failed to retrieve dashboard data')
+      }
+
+      const [dailyData, defaultData, eventsData] = await Promise.all([
+        dailyResponse.json(),
+        defaultResponse.json(),
+        eventsResponse.json(),
+      ])
 
       setTasks(dailyData)
       setDefaultTasks(defaultData)
+      setAppleCalendarEvents(eventsData)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -1020,13 +1069,6 @@ function App() {
     try {
       setError('')
 
-      console.log('KAIZEN TASK SUBMISSION:', {
-        title: newTask,
-        date: selectedDate,
-        scheduled_date: newTaskScheduledDate || null,
-        scheduled_time: newTaskScheduledTime || null,
-      })
-
       const response = await fetch('/api/daily-tasks', {
         method: 'POST',
         headers: {
@@ -1383,6 +1425,8 @@ function App() {
 
   async function addReadingBook(event) {
     event.preventDefault()
+
+    if (readingSaving) return
 
     if (!readingBookTitle.trim() || !readingTotalChapters) return
 
@@ -2232,6 +2276,39 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
     }
   }
 
+  async function toggleAppleCalendarEvent(eventId, completed) {
+    try {
+      const response = await fetch(
+        `/api/apple-calendar/${eventId}/completion`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ completed }),
+        }
+      )
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || 'Failed to update calendar event completion.'
+        )
+      }
+
+      setAppleCalendarEvents((prevEvents) =>
+        prevEvents.map((event) =>
+          event.id === eventId
+            ? { ...event, completed: Number(completed) }
+            : event
+        )
+      )
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
   // Delete a task from the selected calendar date
   async function deleteCalendarTask(id) {
     try {
@@ -2358,8 +2435,65 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
     calendarData.map((item) => [item.task_date, item])
   )
 
-  const completedTasks = tasks.filter((task) => task.completed).length
-  const totalTasks = tasks.length
+  // Combine Kaizen tasks and Apple Calendar events for Dashboard progress.
+  // Only include Apple Calendar events that overlap today on the Dashboard.
+  const todayAppleCalendarEvents = appleCalendarEvents.filter((event) => {
+    const dayStart = new Date(`${today}T00:00:00`)
+    const dayEnd = new Date(dayStart)
+    dayEnd.setDate(dayEnd.getDate() + 1)
+
+    const eventStart = new Date(event.start_date)
+    const eventEnd = new Date(event.end_date)
+
+    return eventStart < dayEnd && eventEnd > dayStart
+  })
+
+  // Combine today's Kaizen tasks and Apple Calendar events.
+  const dashboardItems = [
+    ...tasks.map((task) => ({
+      ...task,
+      itemType: 'task',
+    })),
+
+    ...todayAppleCalendarEvents.map((event) => ({
+      ...event,
+      itemType: 'event',
+    })),
+  ]
+
+  // Apply completion and deadline filters.
+  const filteredDashboardItems = dashboardItems.filter((item) => {
+    const isCompleted = Boolean(item.completed)
+
+    if (taskFilter === 'completed' && !isCompleted) {
+      return false
+    }
+
+    if (taskFilter === 'remaining' && isCompleted) {
+      return false
+    }
+
+    // Deadline filters apply only to Kaizen tasks.
+    if (deadlineFilter !== 'all') {
+      if (item.itemType === 'event') {
+        return false
+      }
+
+      const status = getDeadlineStatus(item)
+
+      if (status !== deadlineFilter) {
+        return false
+      }
+    }
+
+    return true
+  })
+
+  const completedTasks = dashboardItems.filter(
+    (item) => item.completed
+  ).length
+
+  const totalTasks = dashboardItems.length
 
   const remainingTasks = totalTasks - completedTasks
 
@@ -2688,9 +2822,9 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
 
                 {loading ? (
                   <p className="empty-message">Loading your tasks...</p>
-                ) : filteredTasks.length === 0 ? (
+                ) : filteredDashboardItems.length === 0 ? (
                   <p className="empty-message">
-                    {tasks.length === 0
+                    {dashboardItems.length === 0
                       ? 'No tasks yet. Add something to get started!'
                       : taskFilter === 'completed'
                         ? 'No completed tasks yet.'
@@ -2729,9 +2863,88 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                       clearDragState()
                     }}
                   >
-                    {filteredTasks.map((task) => (
-                      <div
-                        className={`task-item ${
+                    {filteredDashboardItems.map((item) => {
+                      // Render Apple Calendar events separately from Kaizen tasks.
+                      if (item.itemType === 'event') {
+                        const eventStart = new Date(item.start_date)
+                        const eventEnd = new Date(item.end_date)
+
+                        return (
+                          <div
+                            className={`task-item ${
+                              item.completed ? 'task-completed' : ''
+                            }`}
+                            key={`event-${item.id}`}
+                            onClick={(event) => {
+                              if (event.target.closest('input, button')) {
+                                return
+                              }
+
+                              toggleAppleCalendarEvent(item.id, !Boolean(item.completed))
+                            }}
+                          >
+                            <div className="task-row">
+                              <span className="drag-handle" aria-hidden="true">
+                                <CalendarDays size={16} />
+                              </span>
+
+                              <div className="task-label">
+                                <div className="task-title-group">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(item.completed)}
+                                    onChange={(event) =>
+                                      toggleAppleCalendarEvent(item.id, event.target.checked)
+                                    }
+                                  />
+
+                                  <span
+                                    className={`task-title ${
+                                      item.completed ? 'completed' : ''
+                                    }`}
+                                  >
+                                    {item.title}
+                                  </span>
+
+                                  <span className="calendar-event-label">
+                                    Apple Calendar
+                                  </span>
+                                </div>
+
+                                <div className="task-schedule">
+                                  <span className="task-schedule-item">
+                                    <CalendarDays size={14} />
+                                    {eventStart.toLocaleDateString('en-US', {
+                                      month: 'short',
+                                      day: 'numeric',
+                                    })}
+                                  </span>
+
+                                  <span className="task-schedule-item">
+                                    <Clock3 size={14} />
+                                    {eventStart.toLocaleTimeString('en-US', {
+                                      hour: 'numeric',
+                                      minute: '2-digit',
+                                    })}
+                                    {' – '}
+                                    {eventEnd.toLocaleTimeString('en-US', {
+                                      hour: 'numeric',
+                                      minute: '2-digit',
+                                    })}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        )
+                      }
+
+                      // Existing Kaizen task rendering remains unchanged.
+                      const task = item
+
+                      return (
+                        <div
+                          className={`task-item ${
                           task.completed ? 'task-completed' : ''
                         } ${
                           draggedTaskId === task.id ? 'dragging' : ''
@@ -3082,7 +3295,8 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                           )}
                         </>
                       </div>
-                    ))}
+                      )
+                    })}
                   </div>
                 )}
               </section>
@@ -3300,6 +3514,18 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                   onClick={goToToday}
                 >
                   Today
+                </button>
+
+                <button
+                  className="calendar-sync-button"
+                  onClick={syncAppleCalendar}
+                  disabled={syncingAppleCalendar}
+                >
+                  <RefreshCw
+                    size={14}
+                    className={syncingAppleCalendar ? 'spinning' : ''}
+                  />
+                  {syncingAppleCalendar ? 'Syncing...' : 'Sync Calendar'}
                 </button>
 
                 <button
@@ -3632,243 +3858,255 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                 event.dataTransfer.dropEffect = 'move'
               }}
               
-              
-onDrop={(event) => {
-  event.preventDefault()
+              onDrop={(event) => {
+                event.preventDefault()
 
-  const draggedId = Number(
-    event.dataTransfer.getData('text/plain')
-  )
+                const draggedId = Number(
+                  event.dataTransfer.getData('text/plain')
+                )
 
-  const scheduleIndex = dropSlotIndexRef.current
+                const scheduleIndex = dropSlotIndexRef.current
 
-  const draggedTask = selectedDayTasks.find(
-    (task) => task.id === draggedId
-  )
+                const draggedTask = selectedDayTasks.find(
+                  (task) => task.id === draggedId
+                )
 
-  if (
-    !draggedId ||
-    scheduleIndex === null ||
-    !draggedTask
-  ) {
-    clearDragState()
-    return
-  }
+                if (
+                  !draggedId ||
+                  scheduleIndex === null ||
+                  !draggedTask
+                ) {
+                  clearDragState()
+                  return
+                }
 
-  // Timed tasks must retain their chronological position.
-  if (draggedTask.scheduled_time) {
-    clearDragState()
-    return
-  }
+                // Timed tasks must retain their chronological position.
+                if (draggedTask.scheduled_time) {
+                  clearDragState()
+                  return
+                }
 
-  // Remove the dragged task from the combined schedule.
-  const remainingSchedule = selectedDayScheduleWithUnanchored.filter(
-    (entry) =>
-      entry.type !== 'task' || entry.item.id !== draggedId
-  )
+                // Remove the dragged task from the combined schedule.
+                const remainingSchedule = selectedDayScheduleWithUnanchored.filter(
+                  (entry) =>
+                    entry.type !== 'task' || entry.item.id !== draggedId
+                )
 
-  const insertionIndex = Math.max(
-    0,
-    Math.min(scheduleIndex, remainingSchedule.length)
-  )
+                const insertionIndex = Math.max(
+                  0,
+                  Math.min(scheduleIndex, remainingSchedule.length)
+                )
 
-  const previousEntry =
-    insertionIndex > 0
-      ? remainingSchedule[insertionIndex - 1]
-      : null
+                const previousEntry =
+                  insertionIndex > 0
+                    ? remainingSchedule[insertionIndex - 1]
+                    : null
 
-  const nextEntry =
-    insertionIndex < remainingSchedule.length
-      ? remainingSchedule[insertionIndex]
-      : null
+                const nextEntry =
+                  insertionIndex < remainingSchedule.length
+                    ? remainingSchedule[insertionIndex]
+                    : null
 
-  let calendarAnchorId = null
-  let taskAnchorId = null
-  let calendarAnchorSide = null
+                let calendarAnchorId = null
+                let taskAnchorId = null
+                let calendarAnchorSide = null
 
-  // Reuse the placement of an adjacent untimed task when possible.
-  // This preserves ordering within an existing group.
-  const adjacentEntries = [nextEntry, previousEntry]
+                // Reuse the placement of an adjacent untimed task when possible.
+                // This preserves ordering within an existing group.
+                const adjacentEntries = [nextEntry, previousEntry]
 
-  const adjacentAnchoredTask = adjacentEntries.find(
-    (entry) =>
-      entry?.type === 'task' &&
-      !entry.item.scheduled_time &&
-      entry.item.calendar_anchor_side &&
-      (
-        entry.item.calendar_anchor_id ||
-        entry.item.task_anchor_id
-      )
-  )
+                const adjacentAnchoredTask = adjacentEntries.find(
+                  (entry) =>
+                    entry?.type === 'task' &&
+                    !entry.item.scheduled_time &&
+                    entry.item.calendar_anchor_side &&
+                    (
+                      entry.item.calendar_anchor_id ||
+                      entry.item.task_anchor_id
+                    )
+                )
 
-  const adjacentUnanchoredTask = adjacentEntries.some(
-    (entry) =>
-      entry?.type === 'task' &&
-      !entry.item.scheduled_time &&
-      !entry.item.calendar_anchor_id &&
-      !entry.item.task_anchor_id
-  )
+                const adjacentUnanchoredTask = adjacentEntries.some(
+                  (entry) =>
+                    entry?.type === 'task' &&
+                    !entry.item.scheduled_time &&
+                    !entry.item.calendar_anchor_id &&
+                    !entry.item.task_anchor_id
+                )
 
-  if (adjacentAnchoredTask) {
-    calendarAnchorId =
-      adjacentAnchoredTask.item.calendar_anchor_id ?? null
+                if (adjacentAnchoredTask) {
+                  calendarAnchorId =
+                    adjacentAnchoredTask.item.calendar_anchor_id ?? null
 
-    taskAnchorId =
-      adjacentAnchoredTask.item.task_anchor_id ?? null
+                  taskAnchorId =
+                    adjacentAnchoredTask.item.task_anchor_id ?? null
 
-    calendarAnchorSide =
-      adjacentAnchoredTask.item.calendar_anchor_side
-  } else if (!adjacentUnanchoredTask) {
-    // Find the next timed entry and place the task before it.
-    const nextTimedEntry = remainingSchedule
-      .slice(insertionIndex)
-      .find(
-        (entry) =>
-          entry.type === 'event' ||
-          (
-            entry.type === 'task' &&
-            entry.item.scheduled_time
-          )
-      )
+                  calendarAnchorSide =
+                    adjacentAnchoredTask.item.calendar_anchor_side
+                } else if (!adjacentUnanchoredTask) {
+                  // Find the next timed entry and place the task before it.
+                  const nextTimedEntry = remainingSchedule
+                    .slice(insertionIndex)
+                    .find(
+                      (entry) =>
+                        entry.type === 'event' ||
+                        (
+                          entry.type === 'task' &&
+                          entry.item.scheduled_time
+                        )
+                    )
 
-    if (nextTimedEntry) {
-      if (nextTimedEntry.type === 'event') {
-        calendarAnchorId = nextTimedEntry.item.id
-      } else {
-        taskAnchorId = nextTimedEntry.item.id
-      }
+                  if (nextTimedEntry) {
+                    if (nextTimedEntry.type === 'event') {
+                      calendarAnchorId = nextTimedEntry.item.id
+                    } else {
+                      taskAnchorId = nextTimedEntry.item.id
+                    }
 
-      calendarAnchorSide = 'before'
-    } else {
-      // If there is no following timed entry, place it
-      // after the closest preceding timed entry.
-      const previousTimedEntry = remainingSchedule
-        .slice(0, insertionIndex)
-        .reverse()
-        .find(
-          (entry) =>
-            entry.type === 'event' ||
-            (
-              entry.type === 'task' &&
-              entry.item.scheduled_time
-            )
-        )
-
-      if (previousTimedEntry) {
-        if (previousTimedEntry.type === 'event') {
-          calendarAnchorId = previousTimedEntry.item.id
-        } else {
-          taskAnchorId = previousTimedEntry.item.id
-        }
-
-        calendarAnchorSide = 'after'
-      }
-    }
-  }
-
-  // Update the dragged task's placement.
-  const updatedDraggedTask = {
-    ...draggedTask,
-    calendar_anchor_id: calendarAnchorId,
-    task_anchor_id: taskAnchorId,
-    calendar_anchor_side: calendarAnchorSide,
-  }
-
-  // Convert the combined schedule insertion point into
-  // an insertion point in the task-only list.
-  const taskInsertionIndex = remainingSchedule
-    .slice(0, insertionIndex)
-    .filter((entry) => entry.type === 'task')
-    .length
-
-  const orderedTasks = remainingSchedule
-    .filter((entry) => entry.type === 'task')
-    .map((entry) => entry.item)
-
-  orderedTasks.splice(
-    taskInsertionIndex,
-    0,
-    updatedDraggedTask
-  )
-
-  // Save the task order and all manual placements.
-  // Do not use orderTimedTasks here: the Calendar schedule
-  // independently sorts timed entries chronologically.
-  saveCalendarTaskOrder(orderedTasks, selectedDate)
-
-  clearDragState()
-}}
-
-
-
-
-            >              
-            {selectedDayScheduleWithUnanchored.map((entry) => {
-              if (entry.type === 'event') {
-                const calendarEvent = entry.item
-
-                return (
-                  <div
-                    className={`task-item apple-calendar-task ${
-                      getTaskDropClass(entry, selectedDayScheduleWithUnanchored)
-                    }`}
-                    key={`event-${calendarEvent.id}`}
-                    onDragOver={(event) => {
-                      if (draggedTaskId === null) return
-
-                      event.preventDefault()
-
-                      const slotIndex = calculateDropSlotIndex(
-                        event,
-                        entry,
-                        selectedDayScheduleWithUnanchored
+                    calendarAnchorSide = 'before'
+                  } else {
+                    // If there is no following timed entry, place it
+                    // after the closest preceding timed entry.
+                    const previousTimedEntry = remainingSchedule
+                      .slice(0, insertionIndex)
+                      .reverse()
+                      .find(
+                        (entry) =>
+                          entry.type === 'event' ||
+                          (
+                            entry.type === 'task' &&
+                            entry.item.scheduled_time
+                          )
                       )
 
-                      updateDropSlot(slotIndex)
-                    }}
-                  >
-                    <div className="task-row">
-                      <span className="apple-calendar-event-icon">
-                        <CalendarDays size={16} />
-                      </span>
+                    if (previousTimedEntry) {
+                      if (previousTimedEntry.type === 'event') {
+                        calendarAnchorId = previousTimedEntry.item.id
+                      } else {
+                        taskAnchorId = previousTimedEntry.item.id
+                      }
 
-                      <div className="task-label">
-                        <div className="task-title-group">
-                          <span className="task-title">
-                            {calendarEvent.title}
-                          </span>
+                      calendarAnchorSide = 'after'
+                    }
+                  }
+                }
 
-                          <span className="apple-calendar-badge">
-                            Apple Calendar
-                          </span>
-                        </div>
+                // Update the dragged task's placement.
+                const updatedDraggedTask = {
+                  ...draggedTask,
+                  calendar_anchor_id: calendarAnchorId,
+                  task_anchor_id: taskAnchorId,
+                  calendar_anchor_side: calendarAnchorSide,
+                }
 
-                        <div className="task-schedule">
-                          <span className="task-schedule-item">
-                            <Clock3 size={13} strokeWidth={1.8} />
+                // Convert the combined schedule insertion point into
+                // an insertion point in the task-only list.
+                const taskInsertionIndex = remainingSchedule
+                  .slice(0, insertionIndex)
+                  .filter((entry) => entry.type === 'task')
+                  .length
 
-                            {calendarEvent.is_all_day
-                              ? 'All day'
-                              : `${new Date(calendarEvent.start_date).toLocaleTimeString(
-                                  'en-US',
-                                  { hour: 'numeric', minute: '2-digit' }
-                                )} – ${new Date(calendarEvent.end_date).toLocaleTimeString(
-                                  'en-US',
-                                  { hour: 'numeric', minute: '2-digit' }
-                                )}`}
-                          </span>
+                const orderedTasks = remainingSchedule
+                  .filter((entry) => entry.type === 'task')
+                  .map((entry) => entry.item)
 
-                          {calendarEvent.location && (
-                            <span className="task-schedule-item">
-                              {calendarEvent.location}
-                            </span>
-                          )}
-                        </div>
+                orderedTasks.splice(
+                  taskInsertionIndex,
+                  0,
+                  updatedDraggedTask
+                )
+
+                // Save the task order and all manual placements.
+                // Do not use orderTimedTasks here: the Calendar schedule
+                // independently sorts timed entries chronologically.
+                saveCalendarTaskOrder(orderedTasks, selectedDate)
+
+                clearDragState()
+              }}
+            >              
+            {selectedDayScheduleWithUnanchored.map((entry) => {
+              
+            
+            if (entry.type === 'event') {
+              const calendarEvent = entry.item
+              const eventStart = new Date(calendarEvent.start_date)
+              const eventEnd = new Date(calendarEvent.end_date)
+
+              const eventTime = calendarEvent.is_all_day
+                ? 'All day'
+                : eventStart.toLocaleTimeString('en-US', {
+                    hour: 'numeric',
+                    minute: '2-digit',
+                  })
+
+              return (
+                <div
+                  className={`task-item apple-calendar-task ${
+                    calendarEvent.completed ? 'task-completed' : ''
+                  }`}
+                  key={`event-${calendarEvent.id}`}
+                  onClick={(event) => {
+                    if (event.target.closest('input, button')) {
+                      return
+                    }
+
+                    toggleAppleCalendarEvent(
+                      calendarEvent.id,
+                      !Boolean(calendarEvent.completed)
+                    )
+                  }}
+                  onDragOver={(event) => {
+                    if (draggedTaskId === null) return
+
+                    event.preventDefault()
+
+                    const slotIndex = calculateDropSlotIndex(
+                      event,
+                      entry,
+                      selectedDayScheduleWithUnanchored
+                    )
+
+                    updateDropSlot(slotIndex)
+                  }}
+                >
+                  <div className="task-row">
+                    <span className="drag-handle" aria-hidden="true">
+                      <CalendarDays size={16} />
+                    </span>
+
+                    <div className="task-label">
+                      <div className="task-title-group">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(calendarEvent.completed)}
+                          onChange={(event) =>
+                            toggleAppleCalendarEvent(
+                              calendarEvent.id,
+                              event.target.checked
+                            )
+                          }
+                        />
+
+                        <span
+                          className={`task-title ${
+                            calendarEvent.completed ? 'completed' : ''
+                          }`}
+                        >
+                          {calendarEvent.title}
+                        </span>
+                      </div>
+
+                      <div className="apple-calendar-details">
+                        <span className="apple-calendar-time">
+                          <Clock3 size={13} />
+                          {eventTime}
+                        </span>
                       </div>
                     </div>
                   </div>
-                )
-              }
+                </div>
+              )
+            }
 
               const task = entry.item
 
@@ -4699,8 +4937,12 @@ onDrop={(event) => {
                         placeholder="Current chapter (optional)"
                       />
 
-                      <button type="submit" disabled={readingSaving}>
-                        {readingSaving ? 'Saving...' : 'Add Book'}
+                      <button
+                        type="submit"
+                        disabled={readingSaving}
+                        className={readingSaving ? 'saving' : ''}
+                      >
+                        {readingSaving ? 'Adding Book...' : 'Add Book'}
                       </button>
                     </form>
 

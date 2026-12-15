@@ -21,6 +21,64 @@ router.post('/sync', async (req, res) => {
   }
 });
 
+// PATCH /api/apple-calendar/:id/completion
+// Update Kaizen's local completion status for an Apple Calendar event.
+router.patch('/:id/completion', (req, res) => {
+  try {
+    const eventId = Number(req.params.id);
+    const { completed } = req.body;
+
+    if (!Number.isInteger(eventId) || eventId <= 0) {
+      return res.status(400).json({
+        error: 'A valid event ID is required.'
+      });
+    }
+
+    if (typeof completed !== 'boolean') {
+      return res.status(400).json({
+        error: 'Completion status must be a boolean.'
+      });
+    }
+
+    const event = db.prepare(`
+      SELECT id
+      FROM apple_calendar_events
+      WHERE id = ?
+    `).get(eventId);
+
+    if (!event) {
+      return res.status(404).json({
+        error: 'Apple Calendar event not found.'
+      });
+    }
+
+    db.prepare(`
+      INSERT INTO apple_calendar_event_completions (
+        event_id,
+        completed,
+        updated_at
+      )
+      VALUES (?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(event_id)
+      DO UPDATE SET
+        completed = excluded.completed,
+        updated_at = CURRENT_TIMESTAMP
+    `).run(eventId, Number(completed));
+
+    res.json({
+      success: true,
+      eventId,
+      completed
+    });
+  } catch (error) {
+    console.error('Apple Calendar completion update error:', error);
+
+    res.status(500).json({
+      error: error.message
+    });
+  }
+});
+
 // GET /api/apple-calendar
 // Retrieve imported events for a date range.
 router.get('/', (req, res) => {
@@ -33,15 +91,24 @@ router.get('/', (req, res) => {
       });
     }
 
+    const rangeStart = new Date(`${start}T00:00:00`).toISOString()
+    const rangeEnd = new Date(`${end}T00:00:00`)
+
+    rangeEnd.setDate(rangeEnd.getDate() + 1)
+
     const events = db.prepare(`
-      SELECT *
-      FROM apple_calendar_events
-      WHERE start_date < ?
-        AND end_date >= ?
-      ORDER BY start_date ASC
+      SELECT
+        events.*,
+        COALESCE(completions.completed, 0) AS completed
+      FROM apple_calendar_events AS events
+      LEFT JOIN apple_calendar_event_completions AS completions
+        ON completions.event_id = events.id
+      WHERE events.start_date < ?
+        AND events.end_date > ?
+      ORDER BY events.start_date ASC
     `).all(
-      `${end}T23:59:59.999`,
-      `${start}T00:00:00`
+      rangeEnd.toISOString(),
+      rangeStart
     );
 
     res.json(events);
