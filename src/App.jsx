@@ -375,6 +375,9 @@ function App() {
   const [dropSlotIndex, setDropSlotIndex] = useState(null)
   const dropSlotIndexRef = useRef(null)
 
+  const [appleCalendars, setAppleCalendars] = useState([])
+  const [appleCalendarsLoading, setAppleCalendarsLoading] = useState(false)
+
   const [dailyQuote] = useState(() => {
     const randomIndex = Math.floor(Math.random() * dailyQuotes.length)
     return dailyQuotes[randomIndex]
@@ -723,6 +726,28 @@ function App() {
     }
   }
 
+  const fetchAppleCalendars = async () => {
+    try {
+      setAppleCalendarsLoading(true)
+
+      const response = await fetch('http://localhost:3001/api/apple-calendar/calendars')
+
+      if (!response.ok) {
+        throw new Error('Failed to fetch Apple Calendars.')
+      }
+
+      const data = await response.json()
+
+console.log('Apple Calendars API response:', data)
+
+setAppleCalendars(data)
+    } catch (error) {
+      console.error('Apple Calendar retrieval error:', error)
+    } finally {
+      setAppleCalendarsLoading(false)
+    }
+  }
+
   async function addCategory(event) {
     event.preventDefault()
 
@@ -1059,6 +1084,12 @@ function App() {
       setActivePage('dashboard')
     }
   }, [activePage, visiblePages])
+
+  useEffect(() => {
+    if (activePage === 'settings') {
+      fetchAppleCalendars()
+    }
+  }, [activePage])
 
   // Add a task to today's checklist
   async function addTask(event) {
@@ -1697,6 +1728,32 @@ async function addPastBook(event) {
 
       return timedTasks[timedIndex++]
     })
+  }
+
+  const saveAppleCalendarSelection = async (selectedCalendarIdentifiers) => {
+    try {
+      const response = await fetch(
+        'http://localhost:3001/api/apple-calendar/calendars/selection',
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            selectedCalendarIdentifiers,
+          }),
+        }
+      )
+
+      if (!response.ok) {
+        throw new Error('Failed to save Apple Calendar selection.')
+      }
+
+      const data = await response.json()
+      setAppleCalendars(data.calendars)
+    } catch (error) {
+      console.error('Apple Calendar selection error:', error)
+    }
   }
   
   
@@ -5402,6 +5459,87 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                 <option value="monday">Monday</option>
                 <option value="sunday">Sunday</option>
               </select>
+            </div>
+          </section>
+
+          <section className="settings-card">
+            <div className="settings-section-heading">
+              <h3>Apple Calendars</h3>
+              <p>Choose which Apple Calendars are imported and displayed in Kaizen.</p>
+            </div>
+
+            <div className="apple-calendar-settings">
+              <div className="apple-calendar-settings-header">
+                <div>
+                  <h4>Calendars to display</h4>
+                  <p>
+                    {appleCalendars.filter((calendar) => calendar.is_selected).length}
+                    {' of '}
+                    {appleCalendars.length} selected
+                  </p>
+                </div>
+
+                <div className="apple-calendar-actions">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      saveAppleCalendarSelection(
+                        appleCalendars.map((calendar) => calendar.calendar_identifier)
+                      )
+                    }
+                  >
+                    Select all
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => saveAppleCalendarSelection([])}
+                  >
+                    Deselect all
+                  </button>
+                </div>
+              </div>
+
+              {appleCalendarsLoading ? (
+                <p className="apple-calendar-loading">Loading calendars...</p>
+              ) : appleCalendars.length === 0 ? (
+                <p className="apple-calendar-empty">
+                  No Apple Calendars found. Try syncing your calendar first.
+                </p>
+              ) : (
+                <div className="apple-calendar-list">
+                  {appleCalendars.map((calendar) => (
+                    <label
+                      className="apple-calendar-option"
+                      key={calendar.calendar_identifier}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(calendar.is_selected)}
+                        onChange={(event) => {
+                          const selectedIdentifiers = appleCalendars
+                            .filter((item) => item.is_selected)
+                            .map((item) => item.calendar_identifier)
+
+                          const updatedIdentifiers = event.target.checked
+                            ? [...selectedIdentifiers, calendar.calendar_identifier]
+                            : selectedIdentifiers.filter(
+                                (id) => id !== calendar.calendar_identifier
+                              )
+
+                          saveAppleCalendarSelection(updatedIdentifiers)
+                        }}
+                      />
+
+                      <span>
+                        {calendar.calendar_source
+                          ? `${calendar.calendar_title} · ${calendar.calendar_source}`
+                          : calendar.calendar_title}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
             </div>
           </section>
 

@@ -5,7 +5,17 @@
 	<key>files</key>
 	<dict/>
 	<key>files2</key>
-	<dict/>
+	<dict>
+		<key>MacOS/KaizenCalendarNative.backup</key>
+		<dict>
+			<key>cdhash</key>
+			<data>
+			PedO88Q6E2MVpl2JY7Eniy2465c=
+			</data>
+			<key>requirement</key>
+			<string>cdhash H"3de74ef3c43a136315a65d8963b1278b2db8eb97"</string>
+		</dict>
+	</dict>
 	<key>rules</key>
 	<dict>
 		<key>^Resources/</key>

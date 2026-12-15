@@ -4696,3 +4696,137 @@ button.overview-mini-stat.active svg {
     transform: rotate(360deg);
   }
 }
+
+/* =========================================
+   APPLE CALENDAR SETTINGS
+========================================= */
+
+.apple-calendar-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 19px 24px 22px;
+}
+
+/* Header and selection controls */
+
+.apple-calendar-settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.apple-calendar-settings-header h4 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.apple-calendar-settings-header p {
+  margin: 5px 0 0;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.apple-calendar-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.apple-calendar-actions button {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: 180ms ease;
+}
+
+.apple-calendar-actions button:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-muted);
+  color: var(--accent-hover);
+}
+
+/* Calendar list */
+
+.apple-calendar-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.apple-calendar-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+  transition: border-color 180ms ease, background 180ms ease;
+}
+
+.apple-calendar-option:hover {
+  border-color: var(--accent-border);
+  background: var(--surface-hover);
+}
+
+.apple-calendar-option input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.apple-calendar-option span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Loading and empty states */
+
+.apple-calendar-loading,
+.apple-calendar-empty {
+  margin: 0;
+  padding: 13px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-align: center;
+}
+
+/* Responsive */
+
+@media (max-width: 650px) {
+  .apple-calendar-settings {
+    padding: 17px 19px 20px;
+  }
+
+  .apple-calendar-settings-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .apple-calendar-list {
+    grid-template-columns: 1fr;
+  }
+}

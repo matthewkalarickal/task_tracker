@@ -115,9 +115,21 @@ struct CalendarReaderView: View {
             let events = eventStore.events(matching: predicate)
             let formatter = ISO8601DateFormatter()
 
+            let availableCalendars = eventStore.calendars(for: .event).map { calendar in
+                [
+                    "calendarIdentifier": calendar.calendarIdentifier,
+                    "calendarTitle": calendar.title,
+                    "calendarSource": calendar.source.sourceType == .local
+                        ? "On My Mac"
+                        : calendar.source.title,
+                    "calendarSourceType": calendar.source.sourceType.rawValue
+                ] as [String: Any]
+            }
+
             let eventData: [[String: Any]] = events.map { event in
                 [
                     "eventIdentifier": event.eventIdentifier ?? "",
+                    "calendarIdentifier": event.calendar.calendarIdentifier,
                     "title": event.title ?? "Untitled Event",
                     "startDate": formatter.string(from: event.startDate),
                     "endDate": formatter.string(from: event.endDate),
@@ -135,7 +147,8 @@ struct CalendarReaderView: View {
                 "success": true,
                 "syncWindowDays": 30,
                 "eventCount": eventData.count,
-                "events": eventData
+                "events": eventData,
+                "calendars": availableCalendars,
             ])
 
         } catch {

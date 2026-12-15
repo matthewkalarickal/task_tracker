@@ -79,6 +79,93 @@ router.patch('/:id/completion', (req, res) => {
   }
 });
 
+// GET /api/apple-calendar/calendars
+// Retrieve available Apple Calendar sources.
+router.get('/calendars', (req, res) => {
+  try {
+    const calendars = db.prepare(`
+      SELECT
+        calendar_identifier,
+        calendar_title,
+        calendar_source,
+        calendar_source_type,
+        is_selected
+      FROM apple_calendar_sources
+      ORDER BY calendar_title COLLATE NOCASE ASC,
+              calendar_source COLLATE NOCASE ASC
+    `).all();
+
+    res.json(calendars);
+  } catch (error) {
+    console.error('Apple Calendar sources retrieval error:', error);
+
+    res.status(500).json({
+      error: error.message
+    });
+  }
+});
+
+// PUT /api/apple-calendar/calendars/selection
+// Save the user's selected Apple Calendars.
+router.put('/calendars/selection', (req, res) => {
+  try {
+    const { selectedCalendarIdentifiers } = req.body;
+
+    if (
+      !Array.isArray(selectedCalendarIdentifiers) ||
+      !selectedCalendarIdentifiers.every(id => typeof id === 'string')
+    ) {
+      return res.status(400).json({
+        error: 'selectedCalendarIdentifiers must be an array of strings.'
+      });
+    }
+
+    const updateSelection = db.transaction(() => {
+      // Deselect all calendars first.
+      db.prepare(`
+        UPDATE apple_calendar_sources
+        SET is_selected = 0
+      `).run();
+
+      // Select the calendars included in the request.
+      const selectCalendar = db.prepare(`
+        UPDATE apple_calendar_sources
+        SET is_selected = 1
+        WHERE calendar_identifier = ?
+      `);
+
+      for (const identifier of selectedCalendarIdentifiers) {
+        selectCalendar.run(identifier);
+      }
+    });
+
+    updateSelection();
+
+    const calendars = db.prepare(`
+      SELECT
+        calendar_identifier,
+        calendar_title,
+        calendar_source,
+        calendar_source_type,
+        is_selected
+      FROM apple_calendar_sources
+      ORDER BY calendar_title COLLATE NOCASE ASC,
+              calendar_source COLLATE NOCASE ASC
+    `).all();
+
+    res.json({
+      success: true,
+      calendars
+    });
+  } catch (error) {
+    console.error('Apple Calendar selection update error:', error);
+
+    res.status(500).json({
+      error: error.message
+    });
+  }
+});
+
 // GET /api/apple-calendar
 // Retrieve imported events for a date range.
 router.get('/', (req, res) => {
@@ -101,6 +188,9 @@ router.get('/', (req, res) => {
         events.*,
         COALESCE(completions.completed, 0) AS completed
       FROM apple_calendar_events AS events
+      INNER JOIN apple_calendar_sources AS sources
+        ON sources.calendar_identifier = events.calendar_identifier
+        AND sources.is_selected = 1
       LEFT JOIN apple_calendar_event_completions AS completions
         ON completions.event_id = events.id
       WHERE events.start_date < ?

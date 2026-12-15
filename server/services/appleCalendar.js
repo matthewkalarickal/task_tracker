@@ -54,20 +54,33 @@ async function syncAppleCalendar() {
 
     if (
       !result.success ||
-      !Array.isArray(result.events)
+      !Array.isArray(result.events) ||
+      !Array.isArray(result.calendars)
     ) {
-      throw new Error(
-        result.error || 'Calendar synchronization failed.'
-      );
+      throw new Error('Calendar app did not return valid events and calendars.');
     }
 
     const events = result.events;
     const syncTimestamp = new Date().toISOString();
 
+    const calendars = result.calendars;
+
+    for (const calendar of calendars) {
+      if (
+        !calendar.calendarIdentifier ||
+        !calendar.calendarTitle
+      ) {
+        throw new Error(
+          'Calendar reader returned an incomplete calendar.'
+        );
+      }
+    }
+
     // Validate imported events before changing the database.
     for (const event of events) {
       if (
         !event.eventIdentifier ||
+        !event.calendarIdentifier ||
         !event.title ||
         !event.startDate ||
         !event.endDate
@@ -92,9 +105,38 @@ async function syncAppleCalendar() {
 
     // Import events and remove outdated entries within the sync window.
     const updateDatabase = db.transaction(() => {
+      // Refresh available Apple Calendars without overwriting saved preferences.
+      const upsertCalendar = db.prepare(`
+        INSERT INTO apple_calendar_sources (
+          calendar_identifier,
+          calendar_title,
+          calendar_source,
+          calendar_source_type,
+          last_seen_at
+        )
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(calendar_identifier)
+        DO UPDATE SET
+          calendar_title = excluded.calendar_title,
+          calendar_source = excluded.calendar_source,
+          calendar_source_type = excluded.calendar_source_type,
+          last_seen_at = excluded.last_seen_at
+      `);
+
+      for (const calendar of calendars) {
+        upsertCalendar.run(
+          calendar.calendarIdentifier,
+          calendar.calendarTitle,
+          calendar.calendarSource || '',
+          calendar.calendarSourceType ?? null,
+          syncTimestamp
+        );
+      }
+
       const upsertEvent = db.prepare(`
         INSERT INTO apple_calendar_events (
           event_identifier,
+          calendar_identifier,
           title,
           start_date,
           end_date,
@@ -104,9 +146,10 @@ async function syncAppleCalendar() {
           notes,
           last_synced_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(event_identifier, start_date)
         DO UPDATE SET
+          calendar_identifier = excluded.calendar_identifier,
           title = excluded.title,
           end_date = excluded.end_date,
           is_all_day = excluded.is_all_day,
@@ -119,6 +162,7 @@ async function syncAppleCalendar() {
       for (const event of events) {
         upsertEvent.run(
           event.eventIdentifier,
+          event.calendarIdentifier,
           event.title,
           event.startDate,
           event.endDate,
@@ -143,7 +187,8 @@ async function syncAppleCalendar() {
     return {
       success: true,
       eventCount: events.length,
-      syncWindowDays: result.syncWindowDays || 30
+      syncWindowDays: result.syncWindowDays || 30,
+      calendars: result.calendars
     };
 
   } finally {

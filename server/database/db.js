@@ -435,6 +435,61 @@ db.exec(`
   );
 `);
 
+// Store available Apple Calendar sources
+db.exec(`
+  CREATE TABLE IF NOT EXISTS apple_calendar_sources (
+    calendar_identifier TEXT PRIMARY KEY,
+    calendar_title TEXT NOT NULL,
+    calendar_source TEXT NOT NULL DEFAULT '',
+    calendar_source_type INTEGER,
+    last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    is_selected INTEGER NOT NULL DEFAULT 1
+  );
+`);
+
+// Migrate existing Apple Calendar source tables.
+const appleCalendarSourceColumns = db
+  .pragma('table_info(apple_calendar_sources)');
+
+if (!appleCalendarSourceColumns.some(
+  column => column.name === 'calendar_source'
+)) {
+  db.exec(`
+    ALTER TABLE apple_calendar_sources
+    ADD COLUMN calendar_source TEXT NOT NULL DEFAULT ''
+  `);
+}
+
+if (!appleCalendarSourceColumns.some(
+  column => column.name === 'calendar_source_type'
+)) {
+  db.exec(`
+    ALTER TABLE apple_calendar_sources
+    ADD COLUMN calendar_source_type INTEGER
+  `);
+}
+
+if (!appleCalendarSourceColumns.some(
+  column => column.name === 'is_selected'
+)) {
+  db.exec(`
+    ALTER TABLE apple_calendar_sources
+    ADD COLUMN is_selected INTEGER NOT NULL DEFAULT 1
+  `);
+}
+
+// Add calendar identifiers to existing Apple Calendar events.
+const appleCalendarEventColumns = db.prepare(`
+  PRAGMA table_info(apple_calendar_events)
+`).all();
+
+if (!appleCalendarEventColumns.some(column => column.name === 'calendar_identifier')) {
+  db.exec(`
+    ALTER TABLE apple_calendar_events
+    ADD COLUMN calendar_identifier TEXT
+  `);
+}
+
 // Track Kaizen completion status for imported Apple Calendar events
 db.exec(`
   CREATE TABLE IF NOT EXISTS apple_calendar_event_completions (
