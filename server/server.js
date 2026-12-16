@@ -1,6 +1,8 @@
 
 const express = require('express');
 const db = require('./database/db');
+const fs = require('fs');
+const path = require('path');
 
 const app = express();
 const PORT = 3001;
@@ -8,7 +10,6 @@ const PORT = 3001;
 app.use(express.json());
 
 // Initialize database
-require('./database/db');
 
 app.use((req, res, next) => {
   res.header('Access-Control-Allow-Origin', 'http://localhost:5173')
@@ -45,6 +46,22 @@ app.get('/api/health', (req, res) => {
     message: 'Task Tracker backend is running!'
   });
 });
+
+// Serve the production React frontend when the build exists.
+const frontendDistPath = process.env.KAIZEN_FRONTEND_PATH ||
+  path.join(__dirname, '..', 'dist');
+
+if (fs.existsSync(frontendDistPath)) {
+  app.use(express.static(frontendDistPath));
+
+  app.get(/.*/, (req, res, next) => {
+    if (req.path.startsWith('/api/')) {
+      return next();
+    }
+
+    res.sendFile(path.join(frontendDistPath, 'index.html'));
+  });
+}
 
 app.listen(PORT, () => {
   console.log(`Backend running at http://localhost:${PORT}`);

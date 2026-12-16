@@ -10,12 +10,13 @@ const db = require('../database/db');
 
 const execFileAsync = promisify(execFile);
 
-const calendarAppPath = path.join(
-  __dirname,
-  '..',
-  'apple-calendar',
-  'KaizenCalendarNative.app'
-);
+const calendarAppPath = process.env.KAIZEN_CALENDAR_APP_PATH ||
+  path.join(
+    __dirname,
+    '..',
+    'apple-calendar',
+    'KaizenCalendarNative.app'
+  );
 
 async function syncAppleCalendar() {
   const outputPath = path.join(

@@ -2,7 +2,8 @@
 const Database = require('better-sqlite3');
 const path = require('path');
 
-const dbPath = path.join(__dirname, 'productivity.db');
+const dbPath = process.env.KAIZEN_DB_PATH ||
+  path.join(__dirname, 'productivity.db');
 
 const db = new Database(dbPath);
 
@@ -357,6 +358,7 @@ const migrateReadingBook = db.transaction(() => {
     WHERE id = 1
       AND book_title IS NOT NULL
       AND total_chapters IS NOT NULL
+      AND default_task_id IS NOT NULL
   `).get();
 
   if (!oldTracker) return;
@@ -364,8 +366,19 @@ const migrateReadingBook = db.transaction(() => {
   const existingBook = db.prepare(`
     SELECT id
     FROM reading_books
-    WHERE default_task_id = ?
-  `).get(oldTracker.default_task_id);
+    WHERE (
+      default_task_id = ?
+      OR (
+        default_task_id IS NULL
+        AND ? IS NULL
+        AND book_title = ?
+      )
+    )
+  `).get(
+    oldTracker.default_task_id,
+    oldTracker.default_task_id,
+    oldTracker.book_title
+  );
 
   if (existingBook) return;
 
