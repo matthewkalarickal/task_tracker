@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 
 const app = express();
-const PORT = 3001;
+const PORT = Number(process.env.KAIZEN_PORT || 3001);
 
 app.use(express.json());
 
@@ -63,6 +63,45 @@ if (fs.existsSync(frontendDistPath)) {
   });
 }
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Backend running at http://localhost:${PORT}`);
+});
+
+// Graceful backend shutdown
+let isShuttingDown = false;
+
+function shutdown(signal) {
+  if (isShuttingDown) return;
+
+  isShuttingDown = true;
+  console.log(`Received ${signal}. Shutting down Kaizen backend...`);
+
+  server.close(() => {
+    console.log('HTTP server closed.');
+
+    try {
+      if (db.open) {
+        db.close();
+        console.log('SQLite database connection closed.');
+      }
+    } catch (error) {
+      console.error('Error closing SQLite database:', error);
+      process.exitCode = 1;
+    }
+
+    console.log('Backend shutdown completed.');
+  });
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+
+server.on('error', error => {
+  console.error('Backend server error:', error);
+  process.exitCode = 1;
+
+  // Close the database if the HTTP server cannot start.
+  if (db.open) {
+    db.close();
+  }
 });

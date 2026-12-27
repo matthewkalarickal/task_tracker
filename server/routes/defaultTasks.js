@@ -51,16 +51,88 @@ router.post('/', (req, res) => {
       }
     }
 
+    const nextPosition = db.prepare(`
+      SELECT COALESCE(MAX(position), -1) + 1 AS position
+      FROM default_tasks
+      WHERE deleted = 0
+    `).get().position;
+
     const result = db.prepare(`
-      INSERT INTO default_tasks (title, category_id)
-      VALUES (?, ?)
-    `).run(title.trim(), category_id ?? null);
+      INSERT INTO default_tasks (title, category_id, position)
+      VALUES (?, ?, ?)
+    `).run(title.trim(), category_id ?? null, nextPosition);
 
     const newTask = db.prepare(`
       SELECT * FROM default_tasks WHERE id = ?
     `).get(result.lastInsertRowid);
 
     res.status(201).json(newTask);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// PUT reorder recurring tasks
+router.put('/reorder', (req, res) => {
+  try {
+    const { taskIds } = req.body;
+
+    if (
+      !Array.isArray(taskIds) ||
+      !taskIds.every(id => Number.isInteger(id)) ||
+      new Set(taskIds).size !== taskIds.length
+    ) {
+      return res.status(400).json({
+        error: 'A valid list of recurring task IDs is required'
+      });
+    }
+
+    const existingTasks = db.prepare(`
+      SELECT id
+      FROM default_tasks
+      WHERE deleted = 0
+    `).all();
+
+    const existingIds = existingTasks.map(task => task.id);
+
+    if (
+      existingIds.length !== taskIds.length ||
+      !existingIds.every(id => taskIds.includes(id))
+    ) {
+      return res.status(400).json({
+        error: 'Task IDs must match all recurring tasks'
+      });
+    }
+
+    const reorderTasks = db.transaction(() => {
+      db.prepare(`
+        UPDATE default_tasks
+        SET position = position + ?
+        WHERE deleted = 0
+      `).run(existingIds.length + 1);
+
+      const updatePosition = db.prepare(`
+        UPDATE default_tasks
+        SET position = ?
+        WHERE id = ?
+      `);
+
+      taskIds.forEach((id, index) => {
+        updatePosition.run(index, id);
+      });
+    });
+
+    reorderTasks();
+
+    const updatedTasks = db.prepare(`
+      SELECT *
+      FROM default_tasks
+      WHERE deleted = 0
+      ORDER BY active DESC, position ASC, id ASC
+    `).all();
+
+    res.json(updatedTasks);
+
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

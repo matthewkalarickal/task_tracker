@@ -83,7 +83,7 @@ router.get('/', (req, res) => {
 
     // Add any missing recurring tasks to today and future checklists
     // Existing tasks and completion statuses are preserved.
-    if (date > today) {
+    if (date >= today) {
       const syncRecurringTasks = db.prepare(`  
         INSERT INTO daily_tasks (
           title,

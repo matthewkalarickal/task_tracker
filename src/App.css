@@ -1509,6 +1509,34 @@ input[type="date"] {
     background var(--transition);
 }
 
+/* Recurring task drag handle */
+.recurring-task-title .drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 26px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  color: var(--text-muted);
+  cursor: grab;
+  font-size: 18px;
+  line-height: 1;
+  user-select: none;
+  transition:
+    color var(--transition),
+    background var(--transition);
+}
+
+.recurring-task-title .drag-handle:hover {
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.recurring-task-title .drag-handle:active {
+  cursor: grabbing;
+}
+
 .drag-handle:hover {
   background: rgba(255, 255, 255, 0.045);
 }
@@ -4829,4 +4857,24 @@ button.overview-mini-stat.active svg {
   .apple-calendar-list {
     grid-template-columns: 1fr;
   }
+}
+
+
+/* =========================================
+   RECURRING TASK DRAG AND DROP
+========================================= */
+
+.recurring-task-list .task-item {
+  cursor: grab;
+}
+
+.recurring-task-list .task-item.dragging {
+  cursor: grabbing;
+}
+
+.recurring-task-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
 }
