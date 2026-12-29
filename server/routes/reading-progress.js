@@ -77,14 +77,15 @@ function syncReadingProgress() {
           AND completed = 0
       `).run(book.default_task_id, today);
 
-      // Create a history record only if one does not already exist.
+      // Create a history record with today's date only if one does not already exist.
       db.prepare(`
         INSERT INTO finished_books (
           book_title,
           total_chapters,
+          completed_at,
           reading_book_id
         )
-        SELECT ?, ?, ?
+        SELECT ?, ?, ?, ?
         WHERE NOT EXISTS (
           SELECT 1
           FROM finished_books
@@ -93,6 +94,7 @@ function syncReadingProgress() {
       `).run(
         book.book_title,
         book.total_chapters,
+        `${today} 12:00:00`,
         book.id,
         book.id
       );
