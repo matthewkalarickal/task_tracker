@@ -3933,10 +3933,9 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                                 <div
                                   style={{
                                     width: `${
-                                      summary.total_tasks === 0
+                                      dayTotalTasks === 0
                                         ? 0
-                                        : (summary.completed_tasks /
-                                            summary.total_tasks) * 100
+                                        : (dayCompletedTasks / dayTotalTasks) * 100
                                     }%`,
                                   }}
                                 />
