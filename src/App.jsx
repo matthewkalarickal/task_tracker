@@ -3848,6 +3848,21 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                     const dateString = formatDate(date)
                     const summary = calendarDataMap[dateString]
 
+                    // Include Apple Calendar events that overlap this calendar day.
+                    const dayStart = new Date(`${dateString}T00:00:00`)
+                    const dayEnd = new Date(dayStart)
+                    dayEnd.setDate(dayEnd.getDate() + 1)
+
+                    const dayAppleEvents = appleCalendarEvents.filter((event) => {
+                      const eventStart = new Date(event.start_date)
+                      const eventEnd = new Date(event.end_date)
+
+                      return eventStart < dayEnd && eventEnd > dayStart
+                    })
+
+                    const dayCompletedTasks = summary?.completed_tasks ?? 0
+                    const dayTotalTasks = (summary?.total_tasks ?? 0) + dayAppleEvents.length
+
                     const isSelected = dateString === selectedDate
                     const isToday = dateString === getToday()
                     const deadlineStatus = summary?.deadline_status || null
@@ -3887,8 +3902,8 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                         {calendarView === 'week' ? (
                           <>
                             <span className="calendar-task-indicator">
-                              {summary
-                                ? `${summary.completed_tasks} / ${summary.total_tasks} completed`
+                              {dayTotalTasks > 0
+                                ? `${dayCompletedTasks} / ${dayTotalTasks} completed`
                                 : 'No tasks'}
                             </span>
 
@@ -3897,10 +3912,9 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                                 <div
                                   style={{
                                     width: `${
-                                      summary.total_tasks === 0
+                                      dayTotalTasks === 0
                                         ? 0
-                                        : (summary.completed_tasks /
-                                            summary.total_tasks) * 100
+                                        : (dayCompletedTasks / dayTotalTasks) * 100
                                     }%`,
                                   }}
                                 />
@@ -3909,10 +3923,10 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                           </>
                         ) : (
                           <>
-                          {summary && (
+                          {dayTotalTasks > 0 && (
                             <>
                               <span className="calendar-task-indicator">
-                                {summary.completed_tasks}/{summary.total_tasks} done
+                                {dayCompletedTasks}/{dayTotalTasks} done
                               </span>
 
                               <div className="calendar-mini-progress">
@@ -3963,7 +3977,7 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
               <span className="task-count">
                 {selectedDayTasksForDisplay.filter((task) => task.completed).length}
                 {' / '}
-                {selectedDayTasksForDisplay.length} completed
+                {selectedDayTasksForDisplay.length + selectedDayAppleEvents.length} completed
               </span>
             </div>
 
@@ -3972,11 +3986,12 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
               <div
                 style={{
                   width: `${
-                    selectedDayTasksForDisplay.length === 0
+                    selectedDayTasksForDisplay.length + selectedDayAppleEvents.length === 0
                       ? 0
-                      : (selectedDayTasksForDisplay.filter(
-                          (task) => task.completed
-                        ).length / selectedDayTasksForDisplay.length) * 100
+                      : (
+                          selectedDayTasksForDisplay.filter((task) => task.completed).length /
+                          (selectedDayTasksForDisplay.length + selectedDayAppleEvents.length)
+                        ) * 100
                   }%`,
                 }}
               />
