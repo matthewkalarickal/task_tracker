@@ -1,4 +1,3 @@
-
 const db = require('../database/db');
 
 function getToday() {
@@ -50,7 +49,8 @@ function syncReadingProgress() {
     const isCompleted = currentChapter > book.total_chapters;
 
     if (isCompleted) {
-      // Mark this book completed and deactivate its recurring task.
+      // Mark the book completed and permanently hide its recurring task.
+      // This also cleans up older finished tasks that were only deactivated.
       db.prepare(`
         UPDATE reading_books
         SET current_chapter = ?,
@@ -61,6 +61,7 @@ function syncReadingProgress() {
       db.prepare(`
         UPDATE default_tasks
         SET active = 0,
+            deleted = 1,
             title = ?,
             reading_chapter = NULL
         WHERE id = ?
@@ -114,6 +115,7 @@ function syncReadingProgress() {
             title = ?,
             reading_chapter = ?
         WHERE id = ?
+          AND deleted = 0
       `).run(
         `Read ${book.book_title} — Chapter ${currentChapter}`,
         currentChapter,

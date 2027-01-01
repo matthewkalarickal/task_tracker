@@ -335,7 +335,9 @@ function App() {
   const [categories, setCategories] = useState([])
   const [newCategoryName, setNewCategoryName] = useState('')
   const [newCategoryIcon, setNewCategoryIcon] = useState('folder')
-  const [newCategoryColor, setNewCategoryColor] = useState('#8B5CF6')
+  const [newCategoryColor, setNewCategoryColor] = useState(() => {
+    return localStorage.getItem('accentColor') || '#9683EC'
+  })
   const [editingCategoryId, setEditingCategoryId] = useState(null)
   const [editedCategoryName, setEditedCategoryName] = useState('')
   const [editedCategoryIcon, setEditedCategoryIcon] = useState('folder')
@@ -403,6 +405,8 @@ function App() {
   })
 
   function updateDropSlot(index) {
+    // Avoid redundant state updates while the pointer remains in one slot.
+    if (dropSlotIndexRef.current === index) return
     dropSlotIndexRef.current = index
     setDropSlotIndex(index)
   }
@@ -501,6 +505,45 @@ function App() {
       .filter((entry) => entry.type === 'task')
       .map((entry) => entry.item)
     await saveCalendarTaskOrder(orderedTasks, getToday())
+  }
+
+  // Reorder any Kaizen task or Apple Calendar event on a non-today date.
+  // The complete mixed order is stored locally so timed tasks are not forced
+  // back into chronological order after a manual drag.
+  async function reorderSelectedDayMixedSchedule(dragPayload, insertionIndex) {
+    if (insertionIndex === null || !dragPayload || isSelectedDateToday) return
+
+    const [dragType, ...idParts] = dragPayload.split(':')
+    const draggedId = idParts.join(':')
+    if (!['task', 'event'].includes(dragType) || !draggedId) return
+
+    const draggedKey = `${dragType}:${draggedId}`
+    const currentSchedule = selectedDayScheduleWithUnanchored
+    const draggedEntry = currentSchedule.find(
+      (entry) => getMixedItemKey(entry) === draggedKey
+    )
+    if (!draggedEntry) return
+
+    const next = currentSchedule.filter(
+      (entry) => getMixedItemKey(entry) !== draggedKey
+    )
+    next.splice(Math.max(0, Math.min(insertionIndex, next.length)), 0, draggedEntry)
+
+    const nextOrder = next.map(getMixedItemKey)
+    setCalendarManualOrderByDate((current) => {
+      const updated = { ...current, [selectedDate]: nextOrder }
+      try {
+        localStorage.setItem('kaizen-calendar-manual-orders', JSON.stringify(updated))
+      } catch (error) {
+        console.error('Could not save Calendar order:', error)
+      }
+      return updated
+    })
+
+    const orderedTasks = next
+      .filter((entry) => entry.type === 'task')
+      .map((entry) => entry.item)
+    await saveCalendarTaskOrder(orderedTasks, selectedDate)
   }
 
   const [activePage, setActivePage] = useState('dashboard')
@@ -948,7 +991,7 @@ setAppleCalendars(data)
       setCategories((current) => [...current, category])
       setNewCategoryName('')
       setNewCategoryIcon('folder')
-      setNewCategoryColor('#8B5CF6')
+      setNewCategoryColor(accentColor)
     } catch (err) {
       setError(err.message)
     }
@@ -1334,17 +1377,6 @@ setAppleCalendars(data)
     }
   }
 
-  async function refreshDefaultTasks() {
-    const response = await fetch('/api/default-tasks')
-
-    if (!response.ok) {
-      throw new Error('Failed to refresh recurring tasks')
-    }
-
-    const updatedDefaultTasks = await response.json()
-    setDefaultTasks(updatedDefaultTasks)
-  }
-
   // Toggle task completion
   async function toggleTask(id, completed) {
     try {
@@ -1375,10 +1407,7 @@ setAppleCalendars(data)
           task.id === id ? updatedTask : task
         )
       )
-      await Promise.all([
-        fetchReadingTracker(),
-        refreshDefaultTasks(),
-      ])
+      await fetchReadingTracker()
     } catch (err) {
       setError(err.message)
     }
@@ -1593,24 +1622,20 @@ setAppleCalendars(data)
     }
   }
 
-  // Reorder visible recurring templates using the same insertion-slot behavior
+  // Reorder recurring task templates using the same insertion-slot behavior
   // as the Calendar list, including insertion before the first item.
   async function reorderDefaultTasks(draggedId, insertionIndex) {
     if (draggedId === null || insertionIndex === null) return
 
     const previousTasks = defaultTasks
-    const remainingTasks = visibleDefaultTasks.filter((task) => task.id !== draggedId)
-    const draggedTask = visibleDefaultTasks.find((task) => task.id === draggedId)
+    const remainingTasks = defaultTasks.filter((task) => task.id !== draggedId)
+    const draggedTask = defaultTasks.find((task) => task.id === draggedId)
     if (!draggedTask) return
 
-    const nextVisibleTasks = [...remainingTasks]
-    const insertAt = Math.max(0, Math.min(insertionIndex, nextVisibleTasks.length))
-    nextVisibleTasks.splice(insertAt, 0, draggedTask)
+    const nextTasks = [...remainingTasks]
+    const insertAt = Math.max(0, Math.min(insertionIndex, nextTasks.length))
+    nextTasks.splice(insertAt, 0, draggedTask)
 
-    const finishedTasks = defaultTasks.filter(
-      (task) => task.title.startsWith('Finished ')
-    )
-    const nextTasks = [...nextVisibleTasks, ...finishedTasks]
     const positionedTasks = nextTasks.map((task, index) => ({
       ...task,
       position: index,
@@ -1643,7 +1668,7 @@ setAppleCalendars(data)
   function getDefaultTaskDropClass(task) {
     if (draggedDefaultTaskId === null || defaultDropSlotIndex === null) return ''
 
-    const remaining = visibleDefaultTasks.filter(
+    const remaining = defaultTasks.filter(
       (item) => item.id !== draggedDefaultTaskId
     )
     const index = remaining.findIndex((item) => item.id === task.id)
@@ -2293,9 +2318,8 @@ function dropTaskAtSlot(draggedId, slotIndex, date, currentTasks) {
 
   
 async function saveCalendarTaskOrder(orderedTasks, date) {
-  const tasksToSave = date === today
-    ? orderTimedTasks(orderedTasks)
-    : orderedTasks
+  // The user-controlled list order is authoritative, including for timed tasks.
+  const tasksToSave = orderedTasks
 
   if (date === today) {
     setTasks(tasksToSave)
@@ -2626,10 +2650,7 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
             task.id === id ? updatedTask : task
           )
         )
-        await Promise.all([
-          fetchReadingTracker(),
-          refreshDefaultTasks(),
-        ])
+        await fetchReadingTracker()
       }
 
       await fetchCalendarData()
@@ -2812,24 +2833,11 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
     return eventStart < dayEnd && eventEnd > dayStart
   })
 
-  // Keep Dashboard totals independent from the manually ordered schedule.
-  // Count every Kaizen task and every Apple Calendar event overlapping today,
-  // including events whose completion state was just toggled. The schedule is
-  // used for display order only; it must not determine progress totals.
-  const visibleDefaultTasks = defaultTasks.filter(
-    (task) => !task.title.startsWith('Finished ')
-  )
-
-  const dashboardItems = [
-    ...tasks.map((task) => ({
-      ...task,
-      itemType: 'task',
-    })),
-    ...todayAppleCalendarEvents.map((event) => ({
-      ...event,
-      itemType: 'event',
-    })),
-  ]
+  // Use the same interleaved order as today's Calendar page.
+  const dashboardItems = todayMixedSchedule.map((entry) => ({
+    ...entry.item,
+    itemType: entry.type,
+  }))
 
   // Apply completion and deadline filters.
   const filteredDashboardItems = dashboardItems.filter((item) => {
@@ -2860,7 +2868,7 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
   })
 
   const completedTasks = dashboardItems.filter(
-    (item) => Number(item.completed) === 1 || item.completed === true
+    (item) => item.completed
   ).length
 
   const totalTasks = dashboardItems.length
@@ -3210,6 +3218,14 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
 
                       event.preventDefault()
                       event.dataTransfer.dropEffect = 'move'
+                      if (event.target === event.currentTarget) {
+                        const firstItem = event.currentTarget.firstElementChild
+                        updateDropSlot(
+                          firstItem && event.clientY < firstItem.getBoundingClientRect().top
+                            ? 0
+                            : todayMixedSchedule.length
+                        )
+                      }
                     }}
                     onDrop={(event) => {
                       event.preventDefault()
@@ -4248,232 +4264,35 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
 
                 event.preventDefault()
                 event.dataTransfer.dropEffect = 'move'
+
+                // When the pointer is over the visual gap (rather than an
+                // item), choose the nearest insertion boundary. Do not treat
+                // every gap as the end of the list: that caused the slot to
+                // jump between the hovered position and the bottom.
+                const children = Array.from(event.currentTarget.children)
+                let insertionIndex = children.length
+                for (let index = 0; index < children.length; index += 1) {
+                  const rect = children[index].getBoundingClientRect()
+                  if (event.clientY < rect.top + rect.height / 2) {
+                    insertionIndex = index
+                    break
+                  }
+                }
+                updateDropSlot(insertionIndex)
               }}
               
               onDrop={(event) => {
                 event.preventDefault()
-
                 const dragPayload = event.dataTransfer.getData('text/plain')
-                const scheduleIndex = dropSlotIndexRef.current
+                const insertionIndex = dropSlotIndexRef.current
 
-                // Today's Dashboard and Calendar share one mixed task/event order.
-                if (
-                  isSelectedDateToday &&
-                  (dragPayload.startsWith('task:') || dragPayload.startsWith('event:'))
-                ) {
-                  void reorderTodayMixedSchedule(dragPayload, scheduleIndex)
-                  clearDragState()
-                  return
-                }
-
-                // On other dates, preserve a local mixed order for Apple events
-                // and tasks without changing the event's actual calendar time.
-                if (dragPayload.startsWith('event:')) {
-                  const draggedKey = dragPayload
-                  const remaining = selectedDayScheduleWithUnanchored.filter(
-                    (entry) => getMixedItemKey(entry) !== draggedKey
-                  )
-                  const draggedEntry = selectedDayScheduleWithUnanchored.find(
-                    (entry) => getMixedItemKey(entry) === draggedKey
-                  )
-                  if (draggedEntry && scheduleIndex !== null) {
-                    const next = [...remaining]
-                    next.splice(
-                      Math.max(0, Math.min(scheduleIndex, next.length)),
-                      0,
-                      draggedEntry
-                    )
-                    const nextOrder = next.map(getMixedItemKey)
-                    setCalendarManualOrderByDate((current) => {
-                      const updated = { ...current, [selectedDate]: nextOrder }
-                      try {
-                        localStorage.setItem(
-                          'kaizen-calendar-manual-orders',
-                          JSON.stringify(updated)
-                        )
-                      } catch (error) {
-                        console.error('Could not save Calendar order:', error)
-                      }
-                      return updated
-                    })
-                  }
-                  clearDragState()
-                  return
-                }
-
-                const draggedId = Number(
-                  dragPayload.startsWith('task:') ? dragPayload.slice('task:'.length) : dragPayload
-                )
-
-                const draggedTask = selectedDayTasksForDisplay.find(
-                  (task) => task.id === draggedId
-                )
-
-                if (
-                  !draggedId ||
-                  scheduleIndex === null ||
-                  !draggedTask
-                ) {
-                  clearDragState()
-                  return
-                }
-
-                // On other dates, timed tasks remain fixed chronologically.
-                // Today uses the Dashboard's ordering behavior for all tasks.
-                if (draggedTask.scheduled_time && !isSelectedDateToday) {
-                  clearDragState()
-                  return
-                }
-
-                // Remove the dragged task from the combined schedule.
-                const remainingSchedule = selectedDayScheduleWithUnanchored.filter(
-                  (entry) =>
-                    entry.type !== 'task' || entry.item.id !== draggedId
-                )
-
-                const insertionIndex = Math.max(
-                  0,
-                  Math.min(scheduleIndex, remainingSchedule.length)
-                )
-
-                if (isSelectedDateToday) {
-                  const orderedTasks = remainingSchedule
-                    .filter((entry) => entry.type === 'task')
-                    .map((entry) => entry.item)
-
-                  const taskInsertionIndex = remainingSchedule
-                    .slice(0, insertionIndex)
-                    .filter((entry) => entry.type === 'task').length
-
-                  orderedTasks.splice(taskInsertionIndex, 0, draggedTask)
-                  saveCalendarTaskOrder(orderedTasks, selectedDate)
-                  clearDragState()
-                  return
-                }
-
-                const previousEntry =
-                  insertionIndex > 0
-                    ? remainingSchedule[insertionIndex - 1]
-                    : null
-
-                const nextEntry =
-                  insertionIndex < remainingSchedule.length
-                    ? remainingSchedule[insertionIndex]
-                    : null
-
-                let calendarAnchorId = null
-                let taskAnchorId = null
-                let calendarAnchorSide = null
-
-                // Reuse the placement of an adjacent untimed task when possible.
-                // This preserves ordering within an existing group.
-                const adjacentEntries = [nextEntry, previousEntry]
-
-                const adjacentAnchoredTask = adjacentEntries.find(
-                  (entry) =>
-                    entry?.type === 'task' &&
-                    !entry.item.scheduled_time &&
-                    entry.item.calendar_anchor_side &&
-                    (
-                      entry.item.calendar_anchor_id ||
-                      entry.item.task_anchor_id
-                    )
-                )
-
-                const adjacentUnanchoredTask = adjacentEntries.some(
-                  (entry) =>
-                    entry?.type === 'task' &&
-                    !entry.item.scheduled_time &&
-                    !entry.item.calendar_anchor_id &&
-                    !entry.item.task_anchor_id
-                )
-
-                if (adjacentAnchoredTask) {
-                  calendarAnchorId =
-                    adjacentAnchoredTask.item.calendar_anchor_id ?? null
-
-                  taskAnchorId =
-                    adjacentAnchoredTask.item.task_anchor_id ?? null
-
-                  calendarAnchorSide =
-                    adjacentAnchoredTask.item.calendar_anchor_side
-                } else if (!adjacentUnanchoredTask) {
-                  // Find the next timed entry and place the task before it.
-                  const nextTimedEntry = remainingSchedule
-                    .slice(insertionIndex)
-                    .find(
-                      (entry) =>
-                        entry.type === 'event' ||
-                        (
-                          entry.type === 'task' &&
-                          entry.item.scheduled_time
-                        )
-                    )
-
-                  if (nextTimedEntry) {
-                    if (nextTimedEntry.type === 'event') {
-                      calendarAnchorId = nextTimedEntry.item.id
-                    } else {
-                      taskAnchorId = nextTimedEntry.item.id
-                    }
-
-                    calendarAnchorSide = 'before'
+                if (dragPayload.startsWith('task:') || dragPayload.startsWith('event:')) {
+                  if (isSelectedDateToday) {
+                    void reorderTodayMixedSchedule(dragPayload, insertionIndex)
                   } else {
-                    // If there is no following timed entry, place it
-                    // after the closest preceding timed entry.
-                    const previousTimedEntry = remainingSchedule
-                      .slice(0, insertionIndex)
-                      .reverse()
-                      .find(
-                        (entry) =>
-                          entry.type === 'event' ||
-                          (
-                            entry.type === 'task' &&
-                            entry.item.scheduled_time
-                          )
-                      )
-
-                    if (previousTimedEntry) {
-                      if (previousTimedEntry.type === 'event') {
-                        calendarAnchorId = previousTimedEntry.item.id
-                      } else {
-                        taskAnchorId = previousTimedEntry.item.id
-                      }
-
-                      calendarAnchorSide = 'after'
-                    }
+                    void reorderSelectedDayMixedSchedule(dragPayload, insertionIndex)
                   }
                 }
-
-                // Update the dragged task's placement.
-                const updatedDraggedTask = {
-                  ...draggedTask,
-                  calendar_anchor_id: calendarAnchorId,
-                  task_anchor_id: taskAnchorId,
-                  calendar_anchor_side: calendarAnchorSide,
-                }
-
-                // Convert the combined schedule insertion point into
-                // an insertion point in the task-only list.
-                const taskInsertionIndex = remainingSchedule
-                  .slice(0, insertionIndex)
-                  .filter((entry) => entry.type === 'task')
-                  .length
-
-                const orderedTasks = remainingSchedule
-                  .filter((entry) => entry.type === 'task')
-                  .map((entry) => entry.item)
-
-                orderedTasks.splice(
-                  taskInsertionIndex,
-                  0,
-                  updatedDraggedTask
-                )
-
-                // Save the task order and all manual placements.
-                // Do not use orderTimedTasks here: the Calendar schedule
-                // independently sorts timed entries chronologically.
-                saveCalendarTaskOrder(orderedTasks, selectedDate)
 
                 clearDragState()
               }}
@@ -4979,9 +4798,9 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                     </div>
 
                     <span className="task-count">
-                      {visibleDefaultTasks.filter((task) => task.active).length} active
+                      {defaultTasks.filter((task) => task.active).length} active
                       {' · '}
-                      {visibleDefaultTasks.filter((task) => !task.active).length} paused
+                      {defaultTasks.filter((task) => !task.active).length} paused
                     </span>
                   </div>
 
@@ -5011,7 +4830,7 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                     <button type="submit">Add Task</button>
                   </form>
 
-                  {visibleDefaultTasks.length === 0 ? (
+                  {defaultTasks.length === 0 ? (
                     <p className="empty-message">
                       No recurring tasks yet. Add one to get started!
                     </p>
@@ -5050,7 +4869,7 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                         void reorderDefaultTasks(draggedId, slot)
                       }}
                     >
-                      {visibleDefaultTasks.map((task) => (
+                      {defaultTasks.map((task) => (
                         <div
                           className={`task-item ${task.active ? '' : 'task-paused'} ${draggedDefaultTaskId === task.id ? 'dragging' : ''} ${getDefaultTaskDropClass(task)}`}
                           key={task.id}
@@ -5066,7 +4885,7 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                             event.preventDefault()
                             event.dataTransfer.dropEffect = 'move'
                             const rect = event.currentTarget.getBoundingClientRect()
-                            const remainingIndex = visibleDefaultTasks
+                            const remainingIndex = defaultTasks
                               .filter((item) => item.id !== draggedDefaultTaskId)
                               .findIndex((item) => item.id === task.id)
                             if (remainingIndex !== -1) {
@@ -5849,7 +5668,11 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                 className="accent-color-picker"
                 type="color"
                 value={accentColor}
-                onChange={(event) => setAccentColor(event.target.value)}
+                onChange={(event) => {
+                  const nextColor = event.target.value
+                  setAccentColor(nextColor)
+                  setNewCategoryColor(nextColor)
+                }}
                 aria-label="Choose primary accent color"
               />
             </div>

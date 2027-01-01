@@ -1,8 +1,8 @@
-
 const express = require('express');
 const router = express.Router();
 
 const db = require('../database/db');
+const { syncReadingProgress, getToday } = require('./reading-progress');
 
 // GET all default tasks (active and inactive)
 router.get('/', (req, res) => {
@@ -138,25 +138,35 @@ router.put('/reorder', (req, res) => {
   }
 });
 
-// PATCH recurring task title and/or active status
+// PATCH recurring task title, active status, and/or category.
+// Reading tasks also keep their reading_books status synchronized so that
+// syncReadingProgress() does not reactivate a manually paused book on reload.
 router.patch('/:id', (req, res) => {
   try {
-    const { title, active, category_id } = req.body
+    const taskId = Number(req.params.id);
+    const { title, active, category_id } = req.body;
 
-    const updates = []
-    const values = []
+    if (!Number.isInteger(taskId) || taskId < 1) {
+      return res.status(400).json({
+        error: 'A valid recurring task ID is required'
+      });
+    }
+
+    const updates = [];
+    const values = [];
 
     if (title !== undefined) {
       if (typeof title !== 'string' || !title.trim()) {
         return res.status(400).json({
           error: 'Task title cannot be empty'
-        })
+        });
       }
 
-      updates.push('title = ?')
-      values.push(title.trim())
+      updates.push('title = ?');
+      values.push(title.trim());
     }
 
+    let activeValue;
     if (active !== undefined) {
       if (
         active !== true &&
@@ -166,69 +176,120 @@ router.patch('/:id', (req, res) => {
       ) {
         return res.status(400).json({
           error: 'A valid active status is required'
-        })
+        });
       }
 
-      updates.push('active = ?')
-      values.push(Number(active))
+      activeValue = Number(active);
+      updates.push('active = ?');
+      values.push(activeValue);
     }
 
     if (category_id !== undefined) {
-    if (category_id !== null && !Number.isInteger(category_id)) {
-      return res.status(400).json({
-        error: 'A valid category is required'
-      });
-    }
-
-    if (category_id !== null) {
-      const category = db.prepare(`
-        SELECT id
-        FROM task_categories
-        WHERE id = ?
-      `).get(category_id);
-
-      if (!category) {
+      if (category_id !== null && !Number.isInteger(category_id)) {
         return res.status(400).json({
-            error: 'Category not found'
+          error: 'A valid category is required'
         });
       }
-    }
 
-    updates.push('category_id = ?')
-    values.push(category_id)
+      if (category_id !== null) {
+        const category = db.prepare(`
+          SELECT id
+          FROM task_categories
+          WHERE id = ?
+        `).get(category_id);
+
+        if (!category) {
+          return res.status(400).json({
+            error: 'Category not found'
+          });
+        }
+      }
+
+      updates.push('category_id = ?');
+      values.push(category_id);
     }
 
     if (updates.length === 0) {
       return res.status(400).json({
         error: 'No valid fields provided to update'
-      })
+      });
     }
 
-    values.push(req.params.id)
+    const updateTask = db.transaction(() => {
+      const existingTask = db.prepare(`
+        SELECT id
+        FROM default_tasks
+        WHERE id = ? AND deleted = 0
+      `).get(taskId);
 
-    const result = db.prepare(`
-      UPDATE default_tasks
-      SET ${updates.join(', ')}
-      WHERE id = ?
-    `).run(...values)
+      if (!existingTask) return null;
 
-    if (result.changes === 0) {
+      values.push(taskId);
+
+      db.prepare(`
+        UPDATE default_tasks
+        SET ${updates.join(', ')}
+        WHERE id = ? AND deleted = 0
+      `).run(...values);
+
+      // Only reading books in reading/paused status are affected. Completed
+      // books remain completed if their historical recurring task is edited.
+      if (activeValue !== undefined) {
+        const book = db.prepare(`
+          SELECT id, status, default_task_id
+          FROM reading_books
+          WHERE default_task_id = ?
+            AND status IN ('reading', 'paused')
+          LIMIT 1
+        `).get(taskId);
+
+        if (book && activeValue === 0) {
+          db.prepare(`
+            UPDATE reading_books
+            SET status = 'paused'
+            WHERE id = ?
+          `).run(book.id);
+
+          // Preserve today's checklist, but remove future incomplete chapters.
+          db.prepare(`
+            DELETE FROM daily_tasks
+            WHERE default_task_id = ?
+              AND task_date > ?
+              AND completed = 0
+          `).run(taskId, getToday());
+        } else if (book && activeValue === 1) {
+          db.prepare(`
+            UPDATE reading_books
+            SET status = 'reading'
+            WHERE id = ?
+          `).run(book.id);
+
+          // Rebuild any missing future reading tasks. Today's checklist is
+          // deliberately untouched by syncReadingProgress().
+          syncReadingProgress();
+        }
+      }
+
+      return db.prepare(`
+        SELECT *
+        FROM default_tasks
+        WHERE id = ?
+      `).get(taskId);
+    });
+
+    const updatedTask = updateTask();
+
+    if (!updatedTask) {
       return res.status(404).json({
         error: 'Recurring task not found'
-      })
+      });
     }
 
-    const updatedTask = db.prepare(`
-      SELECT *
-      FROM default_tasks
-      WHERE id = ?
-    `).get(req.params.id)
-
-    res.json(updatedTask)
+    res.json(updatedTask);
   } catch (error) {
-    res.status(500).json({ error: error.message })
+    res.status(500).json({ error: error.message });
   }
-})
+});
 
 // DELETE (soft-delete) a recurring task
 router.delete('/:id', (req, res) => {
