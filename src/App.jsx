@@ -640,6 +640,7 @@ function App() {
   const [analyticsData, setAnalyticsData] = useState(null)
   const [analyticsLoading, setAnalyticsLoading] = useState(false)
   const [analyticsPeriod, setAnalyticsPeriod] = useState('monthly')
+  const [analyticsMetric, setAnalyticsMetric] = useState('tasks')
   const [readingGoalDraft, setReadingGoalDraft] = useState({
     daily_chapter_target: 1,
     weekly_reading_days_target: 5,
@@ -1169,42 +1170,32 @@ setAppleCalendars(data)
     }
   }
 
-  // Fetch productivity history and all-time analytics
+  // Fetch productivity history and all-time analytics from one consistent source.
   async function fetchHistoryData() {
     try {
       setHistoryLoading(true)
       setAnalyticsLoading(true)
       setError('')
 
-      const endDate = new Date()
-      endDate.setHours(12, 0, 0, 0)
-
-      const startDate = new Date(endDate)
-      startDate.setDate(startDate.getDate() - 29)
-
-      const start = formatDate(startDate)
-      const end = formatDate(endDate)
-
-      const [historyResponse, analyticsResponse] = await Promise.all([
-        fetch(`/api/daily-tasks/calendar?start=${start}&end=${end}`),
-        fetch('/api/analytics'),
-      ])
-
-      if (!historyResponse.ok) {
-        throw new Error('Failed to retrieve productivity history')
-      }
+      const analyticsResponse = await fetch('/api/analytics')
 
       if (!analyticsResponse.ok) {
         throw new Error('Failed to retrieve analytics')
       }
 
-      const [history, analytics] = await Promise.all([
-        historyResponse.json(),
-        analyticsResponse.json(),
-      ])
+      const analytics = await analyticsResponse.json()
 
-      setHistoryData(history)
       setAnalyticsData(analytics)
+
+      // The analytics endpoint returns a zero-filled 90-day series. Use its
+      // latest 30 days for Recent Activity so empty days appear and deadline
+      // summaries from the calendar endpoint cannot be mistaken for tasks.
+      const recentHistory = (analytics.daily ?? []).slice(-30).map((day) => ({
+        task_date: day.date,
+        total_tasks: day.total_tasks,
+        completed_tasks: day.completed_tasks,
+      }))
+      setHistoryData(recentHistory)
 
       if (analytics.reading?.goals) {
         setReadingGoalDraft({
@@ -2981,16 +2972,14 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
     (day) => day.total_tasks > 0
   ).length
 
-  // Weekly review: respect the configured calendar week.
+  // Weekly review: use a rolling seven-day window ending today.
   const weeklyReviewData = (() => {
     const today = new Date()
     today.setHours(12, 0, 0, 0)
 
-    const weekStart = getWeekStart(today, firstDayOfWeek)
-
     const weekDays = Array.from({ length: 7 }, (_, index) => {
-      const date = new Date(weekStart)
-      date.setDate(weekStart.getDate() + index)
+      const date = new Date(today)
+      date.setDate(today.getDate() - 6 + index)
 
       const dateString = formatDate(date)
       const dayData = analyticsData?.daily?.find(
@@ -3037,7 +3026,7 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
 
   const maxTrendTasks = Math.max(
     1,
-    ...selectedTrendData.map((period) => period.total_tasks)
+    ...selectedTrendData.map((period) => period.completed_tasks)
   )
 
   const analyticsCategories = analyticsData?.categories ?? []
@@ -5268,7 +5257,13 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
           </main>
               
           ) : activePage === 'reading' ? (
-            <main className="reading-page">
+            <main
+              className="reading-page"
+              style={{
+                '--page-accent': 'var(--accent)',
+                '--page-completion': 'var(--success)',
+              }}
+            >
               {readingLoading ? (
                 <p>Loading reading tracker...</p>
               ) : (
@@ -5306,7 +5301,11 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                         )
 
                         return (
-                          <section className="reading-current-card" key={book.id}>
+                          <section
+                            className="reading-current-card"
+                            key={book.id}
+                            style={{ borderTop: '2px solid var(--accent)' }}
+                          >
                             <div className="section-header">
                               <div>
                                 <p className="section-label">
@@ -5334,7 +5333,10 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                             <div className="reading-progress-track">
                               <div
                                 className="reading-progress-fill"
-                                style={{ width: `${progress}%` }}
+                                style={{
+                                  width: `${progress}%`,
+                                  background: 'linear-gradient(90deg, var(--accent), var(--success))',
+                                }}
                               />
                             </div>
 
@@ -5383,7 +5385,10 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                   )}
 
                   {/* Add a new book */}
-                  <section className="reading-form-card">
+                  <section
+                    className="reading-form-card"
+                    style={{ borderTop: '2px solid var(--accent)' }}
+                  >
                     <p className="section-label">NEW BOOK</p>
                     <h2>Start another book</h2>
 
@@ -5432,7 +5437,10 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                   </section>
 
                   {/* Finished books */}
-                  <section className="reading-history-card">
+                  <section
+                    className="reading-history-card"
+                    style={{ borderTop: '2px solid var(--success)' }}
+                  >
                     <div className="section-header">
                       <div>
                         <p className="section-label">YOUR LIBRARY</p>
@@ -5488,7 +5496,10 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                   </section>
 
                   {/* Manually add a previously read book */}
-                  <section className="reading-form-card">
+                  <section
+                    className="reading-form-card"
+                    style={{ borderTop: '2px solid var(--accent)' }}
+                  >
                     <p className="section-label">READING HISTORY</p>
                     <h2>Add a previously read book</h2>
 
@@ -5531,13 +5542,22 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
 
 
               ) : activePage === 'history' ? (
-                <main className="history-page">
+                <main
+                  className="history-page"
+                  style={{
+                    '--page-accent': 'var(--accent)',
+                    '--page-completion': 'var(--success)',
+                  }}
+                >
               
                 {/* Weekly Review */}
-                <section className="weekly-review-card">
+                <section
+                  className="weekly-review-card"
+                  style={{ borderTop: '2px solid var(--accent)' }}
+                >
                   <div className="section-header">
                     <div>
-                      <p className="section-label">YOUR WEEK AT A GLANCE</p>
+                      <p className="section-label">YOUR LAST 7 DAYS</p>
                       <h2>Weekly Review</h2>
                       <p className="weekly-review-subtitle">
                         {weeklyReviewData.weekDays[0]?.date &&
@@ -5559,7 +5579,7 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                       </p>
                     </div>
 
-                    <span className="task-count">This week</span>
+                    <span className="task-count">Last 7 days</span>
                   </div>
 
                   {historyLoading ? (
@@ -5576,7 +5596,7 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                         <div className="weekly-review-stat">
                           <span>COMPLETION RATE</span>
                           <strong>{weeklyReviewData.completionRate}%</strong>
-                          <p>For this week</p>
+                          <p>For the last 7 days</p>
                         </div>
 
                         <div className="weekly-review-stat">
@@ -5595,11 +5615,7 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                       <div className="weekly-review-breakdown">
                         <div className="weekly-review-breakdown-header">
                           <strong>Daily progress</strong>
-                          <span>
-                            {firstDayOfWeek === 'sunday'
-                              ? 'Sunday – Saturday'
-                              : 'Monday – Sunday'}
-                          </span>
+                          <span>Previous 7 days</span>
                         </div>
 
                         <div className="weekly-review-days">
@@ -5616,7 +5632,10 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
 
                                 <div className="weekly-review-day-track">
                                   <div
-                                    style={{ height: `${percentage}%` }}
+                                    style={{
+                                      height: `${percentage}%`,
+                                      background: 'linear-gradient(180deg, var(--accent), var(--success))',
+                                    }}
                                   />
                                 </div>
 
@@ -5632,12 +5651,12 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                           </div>
 
                           <div>
-                            <strong>Weekly insight</strong>
+                            <strong>7-day insight</strong>
                             <p>
                               {weeklyReviewData.totalTasks === 0
-                                ? "Your week is just getting started. Add some tasks to begin tracking your progress."
+                                ? "There are no tasks in the last 7 days yet. Add some tasks to begin tracking your progress."
                                 : weeklyReviewData.completionRate >= 80
-                                  ? "Excellent consistency this week. Keep maintaining the habits that are working."
+                                  ? "Excellent consistency over the last 7 days. Keep maintaining the habits that are working."
                                   : weeklyReviewData.completionRate >= 50
                                     ? "You're making progress. Focus on completing a few more of your outstanding tasks each day."
                                     : "Consider simplifying your daily task list and prioritizing the most important tasks first."}
@@ -5653,28 +5672,28 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
 
           {/* All-time productivity statistics */}
           <section className="history-stats">
-            <div className="history-stat-card">
+            <div className="history-stat-card" style={{ borderTop: '2px solid var(--success)' }}>
               <p className="section-label">COMPLETION RATE</p>
-              <h2>{analyticsData?.summary?.completion_rate ?? 0}%</h2>
+              <h2 style={{ color: 'var(--success)' }}>{analyticsData?.summary?.completion_rate ?? 0}%</h2>
               <p>
                 {analyticsData?.summary?.completed_tasks ?? 0} of{' '}
                 {analyticsData?.summary?.total_tasks ?? 0} tasks completed
               </p>
             </div>
 
-            <div className="history-stat-card">
+            <div className="history-stat-card" style={{ borderTop: '2px solid var(--accent)' }}>
               <p className="section-label">PRODUCTIVE DAYS</p>
               <h2>{analyticsData?.summary?.productive_days ?? 0}</h2>
               <p>Days with completed tasks</p>
             </div>
 
-            <div className="history-stat-card">
+            <div className="history-stat-card" style={{ borderTop: '2px solid var(--success)' }}>
               <p className="section-label">PERFECT DAYS</p>
               <h2>{analyticsData?.summary?.perfect_days ?? 0}</h2>
               <p>All scheduled tasks completed</p>
             </div>
 
-            <div className="history-stat-card">
+            <div className="history-stat-card" style={{ borderTop: '2px solid var(--accent)' }}>
               <p className="section-label">DAILY AVERAGE</p>
               <h2>{analyticsData?.summary?.average_completed_per_day ?? 0}</h2>
               <p>Completed tasks per productive day</p>
@@ -5682,7 +5701,7 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
           </section>
 
           {/* Productivity trends */}
-          <section className="history-analytics-card">
+          <section className="history-analytics-card" style={{ borderTop: '2px solid var(--accent)' }}>
             <div className="section-header history-analytics-header">
               <div>
                 <p className="section-label">PRODUCTIVITY TRENDS</p>
@@ -5692,21 +5711,53 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                 </p>
               </div>
 
-              <div className="history-period-toggle">
-                <button
-                  type="button"
-                  className={analyticsPeriod === 'monthly' ? 'active' : ''}
-                  onClick={() => setAnalyticsPeriod('monthly')}
-                >
-                  Monthly
-                </button>
-                <button
-                  type="button"
-                  className={analyticsPeriod === 'yearly' ? 'active' : ''}
-                  onClick={() => setAnalyticsPeriod('yearly')}
-                >
-                  Yearly
-                </button>
+              <div
+                className="history-trend-toggles"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'flex-end',
+                  flexWrap: 'wrap',
+                  gap: '8px',
+                }}
+              >
+                <div className="history-period-toggle" aria-label="Trend period">
+                  <button
+                    type="button"
+                    className={analyticsPeriod === 'monthly' ? 'active' : ''}
+                    onClick={() => setAnalyticsPeriod('monthly')}
+                    aria-pressed={analyticsPeriod === 'monthly'}
+                  >
+                    Monthly
+                  </button>
+                  <button
+                    type="button"
+                    className={analyticsPeriod === 'yearly' ? 'active' : ''}
+                    onClick={() => setAnalyticsPeriod('yearly')}
+                    aria-pressed={analyticsPeriod === 'yearly'}
+                  >
+                    Yearly
+                  </button>
+                </div>
+
+                <div className="history-period-toggle" aria-label="Trend metric">
+                  <button
+                    type="button"
+                    className={analyticsMetric === 'tasks' ? 'active' : ''}
+                    onClick={() => setAnalyticsMetric('tasks')}
+                    aria-pressed={analyticsMetric === 'tasks'}
+                  >
+                    Tasks
+                  </button>
+                  <button
+                    type="button"
+                    className={analyticsMetric === 'percent' ? 'active' : ''}
+                    onClick={() => setAnalyticsMetric('percent')}
+                    aria-pressed={analyticsMetric === 'percent'}
+                  >
+                    Percent
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -5717,14 +5768,28 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
             ) : (
               <div className="history-trend-chart">
                 {selectedTrendData.map((period) => {
-                  const height = period.completed_tasks === 0
+                  const completionRate = period.total_tasks === 0
+                    ? 0
+                    : Math.round(
+                        (period.completed_tasks / period.total_tasks) * 100
+                      )
+
+                  const chartValue = analyticsMetric === 'percent'
+                    ? completionRate
+                    : period.completed_tasks
+
+                  const height = chartValue === 0
                     ? 0
                     : Math.max(
                         3,
                         Math.round(
-                          (period.completed_tasks / maxTrendTasks) * 100
+                          (chartValue / (analyticsMetric === 'percent' ? 100 : maxTrendTasks)) * 100
                         )
                       )
+
+                  const displayValue = analyticsMetric === 'percent'
+                    ? `${completionRate}%`
+                    : period.completed_tasks
 
                   const label = analyticsPeriod === 'yearly'
                     ? String(period.year)
@@ -5740,13 +5805,16 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                     <div
                       className="history-trend-column"
                       key={key}
-                      title={`${label}: ${period.completed_tasks} of ${period.total_tasks} tasks completed`}
+                      title={`${label}: ${completionRate}% (${period.completed_tasks} of ${period.total_tasks} tasks completed)`}
                     >
-                      <strong>{period.completed_tasks}</strong>
+                      <strong>{displayValue}</strong>
                       <div className="history-trend-track">
                         <div
                           className="history-trend-fill"
-                          style={{ height: `${height}%` }}
+                          style={{
+                            height: `${height}%`,
+                            background: 'linear-gradient(180deg, var(--accent), var(--success))',
+                          }}
                         />
                       </div>
                       <span>{label}</span>
@@ -5756,12 +5824,14 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
               </div>
             )}
             <p className="history-chart-caption">
-              Number of completed tasks
+              {analyticsMetric === 'percent'
+                ? 'Percentage of tasks completed'
+                : 'Number of completed tasks'}
             </p>
           </section>
 
           {/* Reading analytics */}
-          <section className="history-analytics-card">
+          <section className="history-analytics-card" style={{ borderTop: '2px solid var(--accent)' }}>
             <div className="section-header">
               <div>
                 <p className="section-label">READING PROGRESS</p>
@@ -5770,7 +5840,7 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                   Your reading consistency and progress.
                 </p>
               </div>
-              <BookOpen size={21} />
+              <BookOpen size={21} style={{ color: 'var(--accent)' }} />
             </div>
 
             {analyticsLoading ? (
@@ -5824,6 +5894,7 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                             (analyticsData?.reading?.daily_goal?.completed ?? 0) /
                             Math.max(1, analyticsData?.reading?.daily_goal?.target ?? 1)
                           ) * 100)}%`,
+                          background: 'linear-gradient(90deg, var(--accent), var(--success))',
                         }}
                       />
                     </div>
@@ -5845,6 +5916,7 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                             (analyticsData?.reading?.weekly_goal?.completed ?? 0) /
                             Math.max(1, analyticsData?.reading?.weekly_goal?.target ?? 5)
                           ) * 100)}%`,
+                          background: 'linear-gradient(90deg, var(--accent), var(--success))',
                         }}
                       />
                     </div>
@@ -5901,7 +5973,7 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
           </section>
 
           {/* Category breakdown */}
-          <section className="history-analytics-card">
+          <section className="history-analytics-card" style={{ borderTop: '2px solid var(--accent)' }}>
             <div className="section-header">
               <div>
                 <p className="section-label">TASK DISTRIBUTION</p>
@@ -5910,7 +5982,7 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                   Completion across your task categories.
                 </p>
               </div>
-              <ChartNoAxesCombined size={21} />
+              <ChartNoAxesCombined size={21} style={{ color: 'var(--accent)' }} />
             </div>
 
             {analyticsLoading ? (
@@ -5936,7 +6008,12 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                         </span>
                       </div>
                       <div className="history-category-track">
-                        <div style={{ width: `${rate}%` }} />
+                        <div
+                          style={{
+                            width: `${rate}%`,
+                            background: 'linear-gradient(90deg, var(--accent), var(--success))',
+                          }}
+                        />
                       </div>
                     </div>
                   )
@@ -6001,7 +6078,10 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
 
                       <div className="history-progress">
                         <div
-                          style={{ width: `${percentage}%` }}
+                          style={{
+                            width: `${percentage}%`,
+                            background: 'linear-gradient(90deg, var(--accent), var(--success))',
+                          }}
                         />
                       </div>
 
