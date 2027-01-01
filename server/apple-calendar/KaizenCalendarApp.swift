@@ -87,7 +87,20 @@ struct CalendarReaderView: View {
     @MainActor
     private func loadEvents() async {
         do {
-            let granted = try await eventStore.requestFullAccessToEvents()
+            let granted: Bool
+
+            if #available(macOS 14.0, *) {
+                granted = try await eventStore.requestFullAccessToEvents()
+            } else {
+                granted = await withCheckedContinuation { continuation in
+                    eventStore.requestAccess(to: .event) { granted, error in
+                        if let error {
+                            print("Calendar permission error: \(error)")
+                        }
+                        continuation.resume(returning: granted)
+                    }
+                }
+            }
 
             guard granted else {
                 status = "Calendar access was not granted."

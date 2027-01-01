@@ -43,7 +43,10 @@ function getMonthRange(today, monthsBack) {
 }
 
 function getReadingStreaks(readingDates, today) {
-  const dates = [...new Set(readingDates)].sort();
+  // Ignore future dates so scheduled reading tasks cannot affect streaks.
+  const dates = [...new Set(readingDates)]
+    .filter(date => date <= today)
+    .sort();
 
   if (dates.length === 0) {
     return {
@@ -112,15 +115,16 @@ function ensureGoals() {
 router.get('/', (req, res) => {
   try {
     const today = getToday();
+    const tomorrow = addDays(today, 1);
     const currentYear = today.slice(0, 4);
     const yearStart = `${currentYear}-01-01`;
     const dailyStart = addDays(today, -89);
     const currentWeekStart = getMonday(today);
-    const currentWeekEnd = addDays(currentWeekStart, 6);
     const monthStart = getMonthRange(today, 11);
 
     const goals = ensureGoals();
 
+    // Historical productivity excludes future-dated tasks throughout.
     const allTime = db.prepare(`
       SELECT
         COUNT(*) AS total_tasks,
@@ -130,18 +134,20 @@ router.get('/', (req, res) => {
         END) AS productive_days,
         COUNT(DISTINCT task_date) AS scheduled_days
       FROM daily_tasks
-    `).get();
+      WHERE task_date <= ?
+    `).get(today);
 
     const perfectDays = db.prepare(`
       SELECT COUNT(*) AS count
       FROM (
         SELECT task_date
         FROM daily_tasks
+        WHERE task_date <= ?
         GROUP BY task_date
         HAVING COUNT(*) > 0
           AND SUM(completed) = COUNT(*)
       )
-    `).get().count;
+    `).get(today).count;
 
     const bestDay = db.prepare(`
       SELECT
@@ -149,11 +155,12 @@ router.get('/', (req, res) => {
         COUNT(*) AS total_tasks,
         SUM(completed) AS completed_tasks
       FROM daily_tasks
+      WHERE task_date <= ?
       GROUP BY task_date
       HAVING SUM(completed) > 0
       ORDER BY SUM(completed) DESC, task_date ASC
       LIMIT 1
-    `).get() || null;
+    `).get(today) || null;
 
     const dailyRows = db.prepare(`
       SELECT
@@ -215,9 +222,10 @@ router.get('/', (req, res) => {
         COUNT(*) AS total_tasks,
         COALESCE(SUM(completed), 0) AS completed_tasks
       FROM daily_tasks
+      WHERE task_date <= ?
       GROUP BY substr(task_date, 1, 4)
       ORDER BY year ASC
-    `).all();
+    `).all(today);
 
     const categories = db.prepare(`
       SELECT
@@ -226,17 +234,19 @@ router.get('/', (req, res) => {
         COALESCE(SUM(d.completed), 0) AS completed_tasks
       FROM daily_tasks d
       LEFT JOIN task_categories c ON c.id = d.category_id
+      WHERE d.task_date <= ?
       GROUP BY d.category_id, c.name
       ORDER BY total_tasks DESC, category ASC
-    `).all();
+    `).all(today);
 
     const readingRows = db.prepare(`
       SELECT DISTINCT task_date
       FROM daily_tasks
       WHERE completed = 1
         AND reading_chapter IS NOT NULL
+        AND task_date <= ?
       ORDER BY task_date ASC
-    `).all();
+    `).all(today);
 
     const readingDates = readingRows.map(row => row.task_date);
     const streaks = getReadingStreaks(readingDates, today);
@@ -256,21 +266,34 @@ router.get('/', (req, res) => {
       FROM daily_tasks
       WHERE completed = 1
         AND reading_chapter IS NOT NULL
-    `).get(today, currentWeekStart, currentWeekEnd, yearStart, today);
+        AND task_date <= ?
+    `).get(
+      today,
+      currentWeekStart,
+      today,
+      yearStart,
+      today,
+      today
+    );
 
+    // The weekly reading goal follows the current calendar week (Monday
+    // through today), not the rolling seven-day Weekly Review window.
     const readingDaysThisWeek = readingDates.filter(
-      date => date >= currentWeekStart && date <= currentWeekEnd
+      date => date >= currentWeekStart && date <= today
     ).length;
 
     const finishedBooks = db.prepare(`
       SELECT
-        COUNT(*) AS all_time,
         COALESCE(SUM(CASE
-          WHEN completed_at >= ? AND completed_at <= ?
+          WHEN completed_at IS NULL OR completed_at = '' OR completed_at < ?
+          THEN 1 ELSE 0
+        END), 0) AS all_time,
+        COALESCE(SUM(CASE
+          WHEN completed_at >= ? AND completed_at < ?
           THEN 1 ELSE 0
         END), 0) AS this_year
       FROM finished_books
-    `).get(yearStart, today);
+    `).get(tomorrow, yearStart, tomorrow);
 
     const activeBooks = db.prepare(`
       SELECT COUNT(*) AS count
