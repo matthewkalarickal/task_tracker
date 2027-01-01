@@ -570,6 +570,25 @@ db.exec(`
 `);
 
 
+// Persistent reading goals used by the History analytics.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS reading_goals (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    daily_chapter_target INTEGER NOT NULL DEFAULT 1
+      CHECK (daily_chapter_target BETWEEN 1 AND 50),
+    weekly_reading_days_target INTEGER NOT NULL DEFAULT 5
+      CHECK (weekly_reading_days_target BETWEEN 1 AND 7),
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  INSERT OR IGNORE INTO reading_goals (
+    id,
+    daily_chapter_target,
+    weekly_reading_days_target
+  )
+  VALUES (1, 1, 5);
+`);
+
 console.log('Connected to SQLite database!');
 console.log('Default tasks table initialized.');
 

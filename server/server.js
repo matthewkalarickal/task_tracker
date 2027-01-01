@@ -36,6 +36,9 @@ app.use('/api/daily-tasks', dailyTasksRouter);
 const categoriesRouter = require('./routes/categories');
 app.use('/api/categories', categoriesRouter);
 
+const analyticsRouter = require('./routes/analytics');
+app.use('/api/analytics', analyticsRouter);
+
 const appleCalendarRouter = require('./routes/appleCalendar');
 app.use('/api/apple-calendar', appleCalendarRouter);
 

@@ -637,6 +637,14 @@ function App() {
   // History state
   const [historyData, setHistoryData] = useState([])
   const [historyLoading, setHistoryLoading] = useState(false)
+  const [analyticsData, setAnalyticsData] = useState(null)
+  const [analyticsLoading, setAnalyticsLoading] = useState(false)
+  const [analyticsPeriod, setAnalyticsPeriod] = useState('monthly')
+  const [readingGoalDraft, setReadingGoalDraft] = useState({
+    daily_chapter_target: 1,
+    weekly_reading_days_target: 5,
+  })
+  const [savingReadingGoals, setSavingReadingGoals] = useState(false)
 
   // Reading tracker state
   const [readingData, setReadingData] = useState({
@@ -1161,10 +1169,11 @@ setAppleCalendars(data)
     }
   }
 
-  // Fetch productivity history for the last 30 days
+  // Fetch productivity history and all-time analytics
   async function fetchHistoryData() {
     try {
       setHistoryLoading(true)
+      setAnalyticsLoading(true)
       setError('')
 
       const endDate = new Date()
@@ -1176,20 +1185,67 @@ setAppleCalendars(data)
       const start = formatDate(startDate)
       const end = formatDate(endDate)
 
-      const response = await fetch(
-        `/api/daily-tasks/calendar?start=${start}&end=${end}`
-      )
+      const [historyResponse, analyticsResponse] = await Promise.all([
+        fetch(`/api/daily-tasks/calendar?start=${start}&end=${end}`),
+        fetch('/api/analytics'),
+      ])
 
-      if (!response.ok) {
+      if (!historyResponse.ok) {
         throw new Error('Failed to retrieve productivity history')
       }
 
-      const data = await response.json()
-      setHistoryData(data)
+      if (!analyticsResponse.ok) {
+        throw new Error('Failed to retrieve analytics')
+      }
+
+      const [history, analytics] = await Promise.all([
+        historyResponse.json(),
+        analyticsResponse.json(),
+      ])
+
+      setHistoryData(history)
+      setAnalyticsData(analytics)
+
+      if (analytics.reading?.goals) {
+        setReadingGoalDraft({
+          daily_chapter_target:
+            analytics.reading.goals.daily_chapter_target,
+          weekly_reading_days_target:
+            analytics.reading.goals.weekly_reading_days_target,
+        })
+      }
     } catch (err) {
       setError(err.message)
     } finally {
       setHistoryLoading(false)
+      setAnalyticsLoading(false)
+    }
+  }
+
+  async function saveReadingGoals() {
+    try {
+      setSavingReadingGoals(true)
+      setError('')
+
+      const response = await fetch('/api/analytics/reading-goals', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(readingGoalDraft),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to update reading goals')
+      }
+
+      await fetchHistoryData()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSavingReadingGoals(false)
     }
   }
 
@@ -2925,41 +2981,36 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
     (day) => day.total_tasks > 0
   ).length
 
-  // Weekly review  
+  // Weekly review: respect the configured calendar week.
   const weeklyReviewData = (() => {
     const today = new Date()
     today.setHours(12, 0, 0, 0)
 
+    const weekStart = getWeekStart(today, firstDayOfWeek)
+
     const weekDays = Array.from({ length: 7 }, (_, index) => {
-      const date = new Date(today)
-      date.setDate(today.getDate() - (6 - index))
+      const date = new Date(weekStart)
+      date.setDate(weekStart.getDate() + index)
 
       const dateString = formatDate(date)
-
-      const dayData = historyData.find(
-        (day) => day.task_date === dateString
+      const dayData = analyticsData?.daily?.find(
+        (day) => day.date === dateString
       )
 
       return {
         date: dateString,
-        dayName: date.toLocaleDateString('en-US', {
-          weekday: 'short',
-        }),
+        dayName: date.toLocaleDateString('en-US', { weekday: 'short' }),
         totalTasks: dayData?.total_tasks ?? 0,
         completedTasks: dayData?.completed_tasks ?? 0,
       }
     })
 
     const totalTasks = weekDays.reduce(
-      (total, day) => total + day.totalTasks,
-      0
+      (total, day) => total + day.totalTasks, 0
     )
-
     const completedTasks = weekDays.reduce(
-      (total, day) => total + day.completedTasks,
-      0
+      (total, day) => total + day.completedTasks, 0
     )
-
     const completionRate = totalTasks === 0
       ? 0
       : Math.round((completedTasks / totalTasks) * 100)
@@ -2973,12 +3024,23 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
       totalTasks,
       completedTasks,
       completionRate,
-      mostProductiveDay:
-        mostProductiveDay?.completedTasks > 0
-          ? mostProductiveDay
-          : null,
+      mostProductiveDay: mostProductiveDay?.completedTasks > 0
+        ? mostProductiveDay
+        : null,
     }
   })()
+
+  // Analytics chart data.
+  const selectedTrendData = analyticsPeriod === 'yearly'
+    ? analyticsData?.yearly ?? []
+    : analyticsData?.monthly ?? []
+
+  const maxTrendTasks = Math.max(
+    1,
+    ...selectedTrendData.map((period) => period.total_tasks)
+  )
+
+  const analyticsCategories = analyticsData?.categories ?? []
 
   const deadlineCounts = tasks.reduce(
     (counts, task) => {
@@ -5486,11 +5548,14 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                             day: 'numeric',
                           })}
                         {' — '}
-                        {new Date().toLocaleDateString('en-US', {
-                          month: 'short',
-                          day: 'numeric',
-                          year: 'numeric',
-                        })}
+                        {weeklyReviewData.weekDays[6]?.date &&
+                          new Date(
+                            `${weeklyReviewData.weekDays[6].date}T12:00:00`
+                          ).toLocaleDateString('en-US', {
+                            month: 'short',
+                            day: 'numeric',
+                            year: 'numeric',
+                          })}
                       </p>
                     </div>
 
@@ -5530,7 +5595,11 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                       <div className="weekly-review-breakdown">
                         <div className="weekly-review-breakdown-header">
                           <strong>Daily progress</strong>
-                          <span>Monday – Sunday</span>
+                          <span>
+                            {firstDayOfWeek === 'sunday'
+                              ? 'Sunday – Saturday'
+                              : 'Monday – Sunday'}
+                          </span>
                         </div>
 
                         <div className="weekly-review-days">
@@ -5582,27 +5651,298 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                 </section>
 
 
-          {/* Statistics */}
+          {/* All-time productivity statistics */}
           <section className="history-stats">
-
             <div className="history-stat-card">
               <p className="section-label">COMPLETION RATE</p>
-              <h2>{historyCompletionRate}%</h2>
-              <p>Across the last 30 days</p>
+              <h2>{analyticsData?.summary?.completion_rate ?? 0}%</h2>
+              <p>
+                {analyticsData?.summary?.completed_tasks ?? 0} of{' '}
+                {analyticsData?.summary?.total_tasks ?? 0} tasks completed
+              </p>
             </div>
 
             <div className="history-stat-card">
-              <p className="section-label">ACTIVE DAYS</p>
-              <h2>{historyActiveDays}</h2>
-              <p>Days with recorded tasks</p>
+              <p className="section-label">PRODUCTIVE DAYS</p>
+              <h2>{analyticsData?.summary?.productive_days ?? 0}</h2>
+              <p>Days with completed tasks</p>
             </div>
 
             <div className="history-stat-card">
-              <p className="section-label">TASKS COMPLETED</p>
-              <h2>{historyCompletedTasks}</h2>
-              <p>Completed in the last 30 days</p>
+              <p className="section-label">PERFECT DAYS</p>
+              <h2>{analyticsData?.summary?.perfect_days ?? 0}</h2>
+              <p>All scheduled tasks completed</p>
             </div>
 
+            <div className="history-stat-card">
+              <p className="section-label">DAILY AVERAGE</p>
+              <h2>{analyticsData?.summary?.average_completed_per_day ?? 0}</h2>
+              <p>Completed tasks per productive day</p>
+            </div>
+          </section>
+
+          {/* Productivity trends */}
+          <section className="history-analytics-card">
+            <div className="section-header history-analytics-header">
+              <div>
+                <p className="section-label">PRODUCTIVITY TRENDS</p>
+                <h2>Completion Over Time</h2>
+                <p className="history-card-description">
+                  Completed tasks across months or years.
+                </p>
+              </div>
+
+              <div className="history-period-toggle">
+                <button
+                  type="button"
+                  className={analyticsPeriod === 'monthly' ? 'active' : ''}
+                  onClick={() => setAnalyticsPeriod('monthly')}
+                >
+                  Monthly
+                </button>
+                <button
+                  type="button"
+                  className={analyticsPeriod === 'yearly' ? 'active' : ''}
+                  onClick={() => setAnalyticsPeriod('yearly')}
+                >
+                  Yearly
+                </button>
+              </div>
+            </div>
+
+            {analyticsLoading ? (
+              <p className="empty-message">Loading trends...</p>
+            ) : selectedTrendData.length === 0 ? (
+              <p className="empty-message">No trend data available yet.</p>
+            ) : (
+              <div className="history-trend-chart">
+                {selectedTrendData.map((period) => {
+                  const height = period.completed_tasks === 0
+                    ? 0
+                    : Math.max(
+                        3,
+                        Math.round(
+                          (period.completed_tasks / maxTrendTasks) * 100
+                        )
+                      )
+
+                  const label = analyticsPeriod === 'yearly'
+                    ? String(period.year)
+                    : new Date(
+                        `${period.month}-01T12:00:00`
+                      ).toLocaleDateString('en-US', { month: 'short' })
+
+                  const key = analyticsPeriod === 'yearly'
+                    ? period.year
+                    : period.month
+
+                  return (
+                    <div
+                      className="history-trend-column"
+                      key={key}
+                      title={`${label}: ${period.completed_tasks} of ${period.total_tasks} tasks completed`}
+                    >
+                      <strong>{period.completed_tasks}</strong>
+                      <div className="history-trend-track">
+                        <div
+                          className="history-trend-fill"
+                          style={{ height: `${height}%` }}
+                        />
+                      </div>
+                      <span>{label}</span>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            <p className="history-chart-caption">
+              Number of completed tasks
+            </p>
+          </section>
+
+          {/* Reading analytics */}
+          <section className="history-analytics-card">
+            <div className="section-header">
+              <div>
+                <p className="section-label">READING PROGRESS</p>
+                <h2>Reading Analytics</h2>
+                <p className="history-card-description">
+                  Your reading consistency and progress.
+                </p>
+              </div>
+              <BookOpen size={21} />
+            </div>
+
+            {analyticsLoading ? (
+              <p className="empty-message">Loading reading analytics...</p>
+            ) : (
+              <>
+                <div className="reading-analytics-stats">
+                  <div className="reading-analytics-stat">
+                    <span>CURRENT STREAK</span>
+                    <strong>{analyticsData?.reading?.streaks?.current ?? 0}</strong>
+                    <p>Consecutive days</p>
+                  </div>
+                  <div className="reading-analytics-stat">
+                    <span>LONGEST STREAK</span>
+                    <strong>{analyticsData?.reading?.streaks?.longest ?? 0}</strong>
+                    <p>Personal best</p>
+                  </div>
+                  <div className="reading-analytics-stat">
+                    <span>CHAPTERS READ</span>
+                    <strong>{analyticsData?.reading?.chapters?.all_time ?? 0}</strong>
+                    <p>All time</p>
+                  </div>
+                  <div className="reading-analytics-stat">
+                    <span>BOOKS FINISHED</span>
+                    <strong>{analyticsData?.reading?.finished_books?.all_time ?? 0}</strong>
+                    <p>
+                      {analyticsData?.reading?.active_books ?? 0} active books
+                    </p>
+                  </div>
+                </div>
+
+                <div className="reading-goals-panel">
+                  <div>
+                    <strong>Reading goals</strong>
+                    <p>Progress toward your daily and weekly targets.</p>
+                  </div>
+
+                  <div className="reading-goal-progress">
+                    <div className="reading-goal-label">
+                      <span>Today's chapters</span>
+                      <strong>
+                        {analyticsData?.reading?.daily_goal?.completed ?? 0}
+                        {' / '}
+                        {analyticsData?.reading?.daily_goal?.target ?? 1}
+                      </strong>
+                    </div>
+                    <div className="reading-goal-track">
+                      <div
+                        style={{
+                          width: `${Math.min(100, (
+                            (analyticsData?.reading?.daily_goal?.completed ?? 0) /
+                            Math.max(1, analyticsData?.reading?.daily_goal?.target ?? 1)
+                          ) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="reading-goal-progress">
+                    <div className="reading-goal-label">
+                      <span>Reading days this week</span>
+                      <strong>
+                        {analyticsData?.reading?.weekly_goal?.completed ?? 0}
+                        {' / '}
+                        {analyticsData?.reading?.weekly_goal?.target ?? 5}
+                      </strong>
+                    </div>
+                    <div className="reading-goal-track">
+                      <div
+                        style={{
+                          width: `${Math.min(100, (
+                            (analyticsData?.reading?.weekly_goal?.completed ?? 0) /
+                            Math.max(1, analyticsData?.reading?.weekly_goal?.target ?? 5)
+                          ) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <form
+                    className="reading-goal-form"
+                    onSubmit={(event) => {
+                      event.preventDefault()
+                      saveReadingGoals()
+                    }}
+                  >
+                    <label>
+                      Daily chapter target
+                      <input
+                        type="number"
+                        min="1"
+                        max="50"
+                        value={readingGoalDraft.daily_chapter_target}
+                        onChange={(event) =>
+                          setReadingGoalDraft((current) => ({
+                            ...current,
+                            daily_chapter_target: Number(event.target.value),
+                          }))
+                        }
+                        required
+                      />
+                    </label>
+
+                    <label>
+                      Weekly reading-day target
+                      <input
+                        type="number"
+                        min="1"
+                        max="7"
+                        value={readingGoalDraft.weekly_reading_days_target}
+                        onChange={(event) =>
+                          setReadingGoalDraft((current) => ({
+                            ...current,
+                            weekly_reading_days_target: Number(event.target.value),
+                          }))
+                        }
+                        required
+                      />
+                    </label>
+
+                    <button type="submit" disabled={savingReadingGoals}>
+                      {savingReadingGoals ? 'Saving...' : 'Save goals'}
+                    </button>
+                  </form>
+                </div>
+              </>
+            )}
+          </section>
+
+          {/* Category breakdown */}
+          <section className="history-analytics-card">
+            <div className="section-header">
+              <div>
+                <p className="section-label">TASK DISTRIBUTION</p>
+                <h2>Category Breakdown</h2>
+                <p className="history-card-description">
+                  Completion across your task categories.
+                </p>
+              </div>
+              <ChartNoAxesCombined size={21} />
+            </div>
+
+            {analyticsLoading ? (
+              <p className="empty-message">Loading categories...</p>
+            ) : analyticsCategories.length === 0 ? (
+              <p className="empty-message">No category data available yet.</p>
+            ) : (
+              <div className="history-category-list">
+                {analyticsCategories.map((category) => {
+                  const rate = category.total_tasks === 0
+                    ? 0
+                    : Math.round(
+                        (category.completed_tasks / category.total_tasks) * 100
+                      )
+
+                  return (
+                    <div className="history-category-row" key={category.category}>
+                      <div className="history-category-heading">
+                        <strong>{category.category}</strong>
+                        <span>
+                          {category.completed_tasks} / {category.total_tasks}
+                          {' · '}{rate}%
+                        </span>
+                      </div>
+                      <div className="history-category-track">
+                        <div style={{ width: `${rate}%` }} />
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
           </section>
 
           {/* Recent activity */}

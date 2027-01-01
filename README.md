@@ -306,7 +306,7 @@ The distribution process includes:
 The generated installer is located in:
 
 ```text
-release/Kaizen-1.0.4-arm64.dmg
+release/Kaizen-1.0.5-arm64.dmg
 ```
 
 The output filename changes when the application version is updated in `package.json`.
@@ -337,7 +337,7 @@ Update the `version` field in the root `package.json` before preparing a new rel
 For example:
 
 ```json
-"version": "1.0.4"
+"version": "1.0.5"
 ```
 
 Keep the root package lockfile synchronized when changing the version.
