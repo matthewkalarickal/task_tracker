@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import packageJson from '../package.json'
 import {
   LayoutDashboard,
   CalendarDays,
@@ -28,6 +29,7 @@ import {
   ChevronDown,
   RefreshCw,
   GripVertical,
+  X,
 } from 'lucide-react'
 import './App.css'
 
@@ -354,7 +356,9 @@ function App() {
   const [editingDefaultTaskId, setEditingDefaultTaskId] = useState(null)
   const [editedDefaultTaskTitle, setEditedDefaultTaskTitle] = useState('')
   const [loading, setLoading] = useState(true)
+  const [initialLoadError, setInitialLoadError] = useState('')
   const [error, setError] = useState('')
+  const appVersion = packageJson.version
 
   const [deadlineFilter, setDeadlineFilter] = useState('all')
 
@@ -398,6 +402,7 @@ function App() {
 
   const [appleCalendars, setAppleCalendars] = useState([])
   const [appleCalendarsLoading, setAppleCalendarsLoading] = useState(false)
+  const [appleCalendarSyncError, setAppleCalendarSyncError] = useState('')
 
   const [dailyQuote] = useState(() => {
     const randomIndex = Math.floor(Math.random() * dailyQuotes.length)
@@ -679,31 +684,35 @@ function App() {
     return eventStart < dayEnd && eventEnd > dayStart
   })
 
-  async function syncAppleCalendar() {
+  async function syncAppleCalendar({ silent = false } = {}) {
     try {
       setSyncingAppleCalendar(true)
-      setError('')
+      if (!silent) setError('')
 
       const response = await fetch('/api/apple-calendar/sync', {
         method: 'POST',
       })
 
-      const data = await response.json()
+      const data = await response.json().catch(() => ({}))
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to sync Apple Calendar.')
+        throw new Error(data.error || 'Could not sync Apple Calendar. Check Calendar permissions and try again.')
       }
+      setAppleCalendarSyncError('')
 
-      // Refresh the currently displayed calendar period.
-      await fetchCalendarData()
-
-      // Refresh Dashboard data.
-      await fetchTasks()
-
-      // Refresh the selected day's task schedule.
-      await fetchSelectedDayTasks()
+      // Calendar is an optional integration: refresh it after the core
+      // dashboard has loaded rather than blocking the initial experience.
+      await Promise.all([
+        fetchCalendarData(),
+        fetchTasks(),
+        fetchSelectedDayTasks(),
+      ])
+      return true
     } catch (err) {
-      setError(err.message)
+      console.warn('Apple Calendar sync failed:', err)
+      setAppleCalendarSyncError(err.message || 'Could not sync Apple Calendar.')
+      if (!silent) setError(err.message || 'Could not sync Apple Calendar.')
+      return false
     } finally {
       setSyncingAppleCalendar(false)
     }
@@ -880,47 +889,49 @@ function App() {
 
   const today = getToday()
 
-  // Fetch today's checklist, recurring task templates, and Apple Calendar events
+  // Load essential dashboard data immediately. Apple Calendar sync runs
+  // separately after this request so missing permissions or slow syncs do
+  // not hold the user's checklist hostage.
   async function fetchTasks() {
     try {
-      setError('')
+      const [dailyResponse, defaultResponse] = await Promise.all([
+        fetch(`/api/daily-tasks?date=${today}`),
+        fetch('/api/default-tasks'),
+      ])
 
-      // Synchronize Apple Calendar before retrieving today's events.
-      const syncResponse = await fetch('/api/apple-calendar/sync', {
-        method: 'POST',
-      })
-
-      if (!syncResponse.ok) {
-        throw new Error('Failed to synchronize Apple Calendar')
+      if (!dailyResponse.ok || !defaultResponse.ok) {
+        throw new Error('Kaizen could not load your tasks. Check your connection and try again.')
       }
 
-      const [dailyResponse, defaultResponse, eventsResponse] =
-        await Promise.all([
-          fetch(`/api/daily-tasks?date=${today}`),
-          fetch('/api/default-tasks'),
-          fetch(`/api/apple-calendar?start=${today}&end=${today}`),
-        ])
-
-      if (
-        !dailyResponse.ok ||
-        !defaultResponse.ok ||
-        !eventsResponse.ok
-      ) {
-        throw new Error('Failed to retrieve dashboard data')
-      }
-
-      const [dailyData, defaultData, eventsData] = await Promise.all([
+      const [dailyData, defaultData] = await Promise.all([
         dailyResponse.json(),
         defaultResponse.json(),
-        eventsResponse.json(),
       ])
 
       setTasks(dailyData)
       setDefaultTasks(defaultData)
-      setTodayAppleCalendarEventsState(eventsData)
-      setAppleCalendarEvents(eventsData)
+      setInitialLoadError('')
+
+      // Calendar events are supplemental. Fetch them independently so a
+      // Calendar API issue never prevents the checklist from appearing.
+      void fetch(`/api/apple-calendar?start=${today}&end=${today}`)
+        .then(async (response) => {
+          if (!response.ok) throw new Error('Could not load Apple Calendar events.')
+          return response.json()
+        })
+        .then((eventsData) => {
+          setTodayAppleCalendarEventsState(eventsData)
+          setAppleCalendarEvents(eventsData)
+        })
+        .catch((calendarError) => {
+          console.warn('Apple Calendar events could not be loaded:', calendarError)
+        })
+
+      return true
     } catch (err) {
-      setError(err.message)
+      console.error('Dashboard loading error:', err)
+      setInitialLoadError(err.message || 'Could not load your dashboard.')
+      return false
     } finally {
       setLoading(false)
     }
@@ -959,6 +970,7 @@ console.log('Apple Calendars API response:', data)
 setAppleCalendars(data)
     } catch (error) {
       console.error('Apple Calendar retrieval error:', error)
+      setAppleCalendarSyncError(error.message || 'Could not load Apple Calendars.')
     } finally {
       setAppleCalendarsLoading(false)
     }
@@ -1228,9 +1240,20 @@ setAppleCalendars(data)
   }
 
   useEffect(() => {
-    fetchTasks()
     fetchReadingTracker()
     fetchCategories()
+
+    let cancelled = false
+    fetchTasks().then((loaded) => {
+      if (loaded && !cancelled) {
+        // Do not block the initial render on macOS Calendar permissions.
+        void syncAppleCalendar({ silent: true })
+      }
+    })
+
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   useEffect(() => {
@@ -3085,8 +3108,17 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
       </header>
 
       {error && (
-        <div className="error-message">
-          {error}
+        <div className="error-message" role="alert">
+          <span>{error}</span>
+          <button
+            type="button"
+            className="error-dismiss"
+            onClick={() => setError('')}
+            aria-label="Dismiss error message"
+            title="Dismiss"
+          >
+            <X size={16} />
+          </button>
         </div>
       )}
 
@@ -3199,7 +3231,18 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
 
 
                 {loading ? (
-                  <p className="empty-message">Loading your tasks...</p>
+                  <div className="loading-state" role="status" aria-live="polite">
+                    <span className="loading-spinner" aria-hidden="true" />
+                    <p>Loading your day...</p>
+                    <span>Your checklist will appear here in a moment.</span>
+                  </div>
+                ) : initialLoadError ? (
+                  <div className="empty-state-panel" role="alert">
+                    <p>{initialLoadError}</p>
+                    <button type="button" onClick={() => { setLoading(true); void fetchTasks() }}>
+                      <RefreshCw size={15} /> Try again
+                    </button>
+                  </div>
                 ) : filteredDashboardItems.length === 0 ? (
                   <p className="empty-message">
                     {dashboardItems.length === 0
@@ -5790,6 +5833,14 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
             </div>
 
             <div className="apple-calendar-settings">
+              {appleCalendarSyncError && (
+                <div className="integration-warning" role="status">
+                  <span>{appleCalendarSyncError}</span>
+                  <button type="button" onClick={() => void syncAppleCalendar()}>
+                    Try again
+                  </button>
+                </div>
+              )}
               <div className="apple-calendar-settings-header">
                 <div>
                   <h4>Calendars to display</h4>
@@ -5861,6 +5912,28 @@ async function saveCalendarTaskOrder(orderedTasks, date) {
                   ))}
                 </div>
               )}
+            </div>
+          </section>
+
+          <section className="settings-card">
+            <div className="settings-section-heading">
+              <h3>About Kaizen</h3>
+              <p>Application information and release details.</p>
+            </div>
+
+            <div className="setting-item">
+              <div>
+                <strong>Kaizen</strong>
+                <p>Personal productivity, task management, and daily planning.</p>
+              </div>
+              <span className="settings-status">Version {appVersion}</span>
+            </div>
+            <div className="setting-item">
+              <div>
+                <strong>Updates</strong>
+                <p>Kaizen currently uses manual updates. Install a newer release DMG to update the application. Your locally stored tasks and reading progress are preserved.</p>
+              </div>
+              <span className="settings-status">Manual updates</span>
             </div>
           </section>
 

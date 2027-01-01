@@ -539,6 +539,10 @@ select:focus-visible {
 }
 
 .error-message {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
   padding: 13px 16px;
   margin-bottom: 22px;
   border: 1px solid rgba(240, 113, 120, 0.3);
@@ -546,6 +550,97 @@ select:focus-visible {
   background: var(--danger-muted);
   color: var(--danger);
   font-size: 13px;
+}
+
+.error-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  padding: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+}
+
+.error-dismiss:hover {
+  background: var(--danger-muted);
+}
+
+.loading-state,
+.empty-state-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 150px;
+  padding: 24px 16px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.loading-state p,
+.empty-state-panel p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.loading-state > span:last-child {
+  font-size: 11px;
+}
+
+.loading-spinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--border-light);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: kaizen-spin 750ms linear infinite;
+}
+
+@keyframes kaizen-spin {
+  to { transform: rotate(360deg); }
+}
+
+.empty-state-panel button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.empty-state-panel button:hover {
+  border-color: var(--accent-border);
+}
+
+.integration-warning {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--danger-muted);
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.integration-warning button {
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  border: 1px solid var(--danger);
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
 }
 
 

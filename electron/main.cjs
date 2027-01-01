@@ -265,6 +265,46 @@ async function createWindow() {
     mainWindow = null
   })
 
+  // Display a lightweight branded startup screen while the bundled backend
+  // initializes. This gives users immediate feedback instead of a blank window.
+  const splashHtml = `<!doctype html>
+  <html lang="en">
+    <head>
+      <meta charset="UTF-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+      <title>Kaizen</title>
+      <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; display: grid; place-items: center;
+          background: #09090F; color: #F4F3FA; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+        main { text-align: center; padding: 32px; }
+        .mark { width: 54px; height: 54px; margin: 0 auto 20px; display: grid; place-items: center;
+          border-radius: 17px; background: #9683EC; color: #09090F; font-size: 28px; font-weight: 750; }
+        h1 { margin: 0; font-size: 25px; letter-spacing: -0.8px; font-weight: 650; }
+        p { margin: 12px 0 0; color: #A09FB2; font-size: 13px; }
+        .spinner { width: 20px; height: 20px; margin: 26px auto 0; border: 2px solid #2B2B3A;
+          border-top-color: #9683EC; border-radius: 50%; animation: spin .8s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+      </style>
+    </head>
+    <body><main><div class="mark">K</div><h1>Kaizen</h1>
+      <p id="startup-status">Preparing your workspace…</p><div class="spinner"></div>
+    </main></body>
+  </html>`
+
+  await mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(splashHtml)}`)
+}
+
+function updateStartupStatus(message) {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  const safeMessage = JSON.stringify(message)
+  mainWindow.webContents.executeJavaScript(
+    `document.getElementById('startup-status').textContent = ${safeMessage}`
+  ).catch(() => {})
+}
+
+async function loadApplication() {
+  if (!mainWindow || mainWindow.isDestroyed()) return
   await mainWindow.loadURL('http://localhost:3001')
 }
 
@@ -333,16 +373,22 @@ app.whenReady().then(async () => {
     log('Kaizen starting...')
     log(`Packaged application: ${isPackaged}`)
 
+    await createWindow()
+    updateStartupStatus('Preparing your workspace…')
+
     prepareDatabase()
 
+    updateStartupStatus('Starting local services…')
     await startBackend()
 
+    updateStartupStatus('Connecting to your workspace…')
     await waitForService(
       'http://localhost:3001/api/health',
       'Backend'
     )
 
-    await createWindow()
+    updateStartupStatus('Opening Kaizen…')
+    await loadApplication()
 
     startupComplete = true
 
