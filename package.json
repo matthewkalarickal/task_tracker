@@ -16,7 +16,8 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "electron": "electron electron/main.cjs",
-    "dist": "npm run build && electron-builder"
+    "dist": "npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dmg --arm64",
+    "dist:mac:arm64": "npm run dist"
   },
   "dependencies": {
     "lucide-react": "^1.91.0",
@@ -35,14 +36,8 @@
   "build": {
     "appId": "com.kaizen.app",
     "productName": "Kaizen",
-    "mac": {
-      "icon": "build/icon.icns",
-      "target": [
-        "dmg",
-        "zip"
-      ],
-      "category": "public.app-category.productivity"
-    },
+    "copyright": "Copyright © 2026 Matthew Kalarickal",
+    "asar": true,
     "directories": {
       "output": "release"
     },
@@ -52,42 +47,69 @@
       "!**/*.map",
       "!**/.DS_Store"
     ],
-  "extraResources": [
-    {
-      "from": "server",
-      "to": "server",
-      "filter": [
-        "**/*",
-        "!database/*.db",
-        "!database/*.db-*",
-        "!node_modules/**/*",
-        "!apple-calendar/KaizenCalendarNative.app",
-        "!apple-calendar/KaizenCalendarNative.app/**/*",
-        "!apple-calendar/KaizenCalendarNative.app/Contents/MacOS/*.backup"
+    "extraResources": [
+      {
+        "from": "server",
+        "to": "server",
+        "filter": [
+          "**/*",
+          "!database/*.db",
+          "!database/*.db-*",
+          "!node_modules/**/*",
+          "!apple-calendar/KaizenCalendarNative.app",
+          "!apple-calendar/KaizenCalendarNative.app/**/*",
+          "!apple-calendar/KaizenCalendarNative.app/Contents/MacOS/*.backup"
+        ]
+      },
+      {
+        "from": "server/node_modules",
+        "to": "server/node_modules",
+        "filter": [
+          "**/*",
+          "!.cache/**/*"
+        ]
+      },
+      {
+        "from": "server/apple-calendar/KaizenCalendarNative.app",
+        "to": "KaizenCalendarNative.app"
+      },
+      {
+        "from": "runtime/node",
+        "to": "node-runtime/node"
+      },
+      {
+        "from": "dist",
+        "to": "dist"
+      }
+    ],
+    "mac": {
+      "icon": "build/icon.icns",
+      "identity": null,
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.productivity"
+    },
+    "dmg": {
+      "title": "Kaizen",
+      "icon": "build/icon.icns",
+      "iconSize": 100,
+      "window": {
+        "width": 540,
+        "height": 380
+      },
+      "contents": [
+        {
+          "x": 140,
+          "y": 190
+        },
+        {
+          "x": 400,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        }
       ]
-    },
-    {
-      "from": "server/node_modules",
-      "to": "server/node_modules",
-      "filter": [
-        "**/*",
-        "!.cache/**/*"
-      ]
-    },
-    {
-      "from": "server/apple-calendar/KaizenCalendarNative.app",
-      "to": "KaizenCalendarNative.app"
-    },
-    {
-      "from": "runtime/node",
-      "to": "node-runtime/node"
-    },
-    {
-      "from": "dist",
-      "to": "dist"
     }
-  ],
-    "asar": true,
-    "copyright": "Copyright © 2026 Matthew Kalarickal"
   }
 }
